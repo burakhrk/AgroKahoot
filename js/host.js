@@ -4,6 +4,8 @@ import { $, esc, uid, fmt, clamp, icon, toast } from './common.js';
 import { openRoom, sha } from './net.js';
 import * as db from './store.js';
 import { avatar, randomAvatar } from './avatars.js';
+import { comment, streak } from './race.js';
+import { confetti, fireworks, later, stopFx, still } from './fx.js';
 import qrcode from '../vendor/qrcode.js';
 
 // Yerelde açıkken QR buraya gider: telefonlar localhost'a ulaşamaz, oda ise iki adreste de aynıdır.
@@ -66,9 +68,12 @@ export function mountGame(root, quiz, saved) {
     if (scored()) { // doğru cevap ancak süre bittikten sonra yayınlanır
       s.correct = q.correct;
       s.res = {};
-      for (const { p, total, good, rank } of standings()) {
+      const list = standings();
+      for (const [i, { p, total, good, rank }] of list.entries()) {
+        // Bir üstteki farklı puana olan uzaklık; lider için 0.
+        const above = list.slice(0, i).findLast(x => x.total > total);
         const a = p.answers[g.qi];
-        s.res[p.no] = [a ? (a.ok ? 1 : 0) : -1, a?.p || 0, total, rank, good, a?.ok ? q.points / 2 : 0];
+        s.res[p.no] = [a ? (a.ok ? 1 : 0) : -1, a?.p || 0, total, rank, good, a?.ok ? q.points / 2 : 0, streak(p.answers, g.qi), above ? above.total - total : 0];
       }
     }
     return s;
@@ -222,18 +227,21 @@ export function mountGame(root, quiz, saved) {
         <div class="opts">${q.opts.map((o, i) => `<div class="opt c${i} ${q.correct.includes(i) ? 'right' : 'dim'}">${icon(i)}<span>${esc(o)}</span>${q.correct.includes(i) ? '<b class="mark">✓ Doğru</b>' : ''}</div>`).join('')}</div>`;
     },
     board: () => `${top('<button class="btn small" data-act="next">Sonraki soru</button>')}
-      <div class="board"><h1>Sıralama</h1><ol>${(() => {
-        const before = g.qi ? new Map(standings(g.qi - 1).map(s => [s.p, s.rank])) : null;
-        return standings().slice(0, 5).map(s => {
+      <div class="board">${(() => {
+        const now = standings(), old = g.qi ? standings(g.qi - 1) : null, c = comment(now, old, g.qi);
+        const before = old && new Map(old.map(s => [s.p, s.rank])), place = old && new Map(old.map((s, i) => [s.p, i]));
+        return `<div class="say"><h1>${esc(c?.[0] || 'Sıralama')}</h1><p>${esc(c?.[1] || '')}</p>
+          ${g.qi === quiz.questions.length - 2 ? '<p class="lastq">Sıradaki son soru, her şey değişebilir!</p>' : ''}</div><ol>${now.slice(0, 5).map((s, i) => {
           const a = s.p.answers[g.qi], d = before ? before.get(s.p) - s.rank : 0;
-          return `<li><span class="pos">${s.rank}</span><span class="disc">${avatar(s.p.av)}</span><span class="grow">${esc(s.p.name)}<small>${detail(s)}</small></span>
-            ${d ? `<span class="move">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</span>` : ''}<span class="gain">${a?.p ? '+' + fmt(a.p) : ''}</span><b>${fmt(s.total)}</b></li>`;
-        }).join('');
-      })()}</ol></div>`,
+          const from = place ? clamp(place.get(s.p) - i, -5, 5) : 0; // satır eski sırasından yenisine kayar
+          return `<li style="--from:${from}"><span class="pos">${s.rank}</span><span class="disc">${avatar(s.p.av)}</span><span class="grow">${esc(s.p.name)}<small>${detail(s)}</small></span>
+            ${d ? `<span class="move">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</span>` : ''}<span class="gain">${a?.p ? '+' + fmt(a.p) : ''}</span><b data-to="${s.total}" data-gain="${a?.p || 0}">${fmt(s.total)}</b></li>`;
+        }).join('')}</ol>`;
+      })()}</div>`,
     final() {
       const r = standings(), pod = [1, 0, 2].filter(i => r[i]);
       return `<div class="final"><h1>${esc(g.title)}</h1>
-        <div class="podium">${pod.map(i => `<div class="p${i + 1}"><span class="name">${esc(r[i].p.name)}</span><span>${fmt(r[i].total)} puan</span><small>${detail(r[i])}</small>${avatar(r[i].p.av, 'good')}<i>${r[i].rank}</i></div>`).join('')}</div>
+        <div class="podium${still() ? '' : ' staged'}">${pod.map(i => `<div class="p${i + 1}"><span class="name">${esc(r[i].p.name)}</span><span>${fmt(r[i].total)} puan</span><small>${detail(r[i])}</small>${avatar(r[i].p.av, 'good')}<i>${r[i].rank}</i></div>`).join('')}</div>
         ${r.length > 3 ? `<ol class="rest" start="4">${r.slice(3).map(s => `<li>${s.rank}. ${avatar(s.p.av)} ${esc(s.p.name)} <b>${fmt(s.total)}</b> <small>${detail(s)}</small></li>`).join('')}</ol>` : ''}
         <div class="row center"><a class="btn ghost" href="#/">Quizlere dön</a><a class="btn" href="#/sonuc/${g.id}">Tüm cevapları gör</a></div></div>`;
     },
@@ -248,7 +256,31 @@ export function mountGame(root, quiz, saved) {
     updateCounts();
     updateNet();
     tick();
+    celebrate();
     if (g.phase !== 'question') $('[data-act=next]', root)?.focus({ preventScroll: true });
+  }
+
+  // Süreler css/style.css içindeki .staged gecikmeleriyle eşleşir: 3., 2., 1. sırayla açılır.
+  function celebrate() {
+    stopFx();
+    if (g.phase === 'board') countUp();
+    if (g.phase !== 'final' || !standings()[0]?.total) return;
+    const n = g.players.length;
+    if (n > 2) later(900, () => confetti(30, 0.72, 0.6));
+    if (n > 1) later(2500, () => confetti(45, 0.28, 0.5));
+    later(4500, () => { confetti(90, 0.35, 0.45); confetti(90, 0.65, 0.45); fireworks(10); });
+  }
+
+  function countUp() {
+    if (still()) return;
+    const cells = [...root.querySelectorAll('[data-gain]')].filter(c => +c.dataset.gain);
+    const start = performance.now();
+    const step = t => {
+      const k = clamp((t - start - 300) / 800, 0, 1);
+      for (const c of cells) c.textContent = fmt(Math.round(c.dataset.to - c.dataset.gain * (1 - k)));
+      if (k < 1 && cells[0]?.isConnected) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   function tick() {
@@ -307,6 +339,7 @@ export function mountGame(root, quiz, saved) {
 
   return () => {
     dead = true;
+    stopFx();
     clearInterval(timer);
     clearTimeout(pending);
     room?.close();

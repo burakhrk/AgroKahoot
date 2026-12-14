@@ -1,6 +1,9 @@
 import { $, esc, uid, fmt, clamp, icon, NAMES } from './common.js';
 import { openRoom, sha } from './net.js';
 import { avatar, randomAvatar } from './avatars.js';
+import { confetti, fireworks, later, stopFx } from './fx.js';
+
+const PODIUM_MS = 4500; // büyük ekranda birincinin açıklandığı an
 
 const app = $('#app');
 let code = (new URLSearchParams(location.search).get('oda') || '').replace(/\D/g, '').slice(0, 6);
@@ -9,6 +12,7 @@ let room = null, pid, pub, st = null, stAt = 0, openedAt = 0, online = 0;
 let wanted = '';        // gönderilen isim (sunucu onaylayana kadar tekrarlanır)
 let pick = null;        // { q, c, e }
 let clock = null;       // { q, end, limit }
+let finalAt = 0;        // final ekranının bu telefona ulaştığı an
 let drawn = '', lastTry = 0, lastPing = 0;
 
 function remember(key, make) {
@@ -22,6 +26,7 @@ function remember(key, make) {
 function screen(key, html, after) {
   if (drawn === key) return;
   drawn = key;
+  stopFx();
   app.innerHTML = html;
   after?.();
 }
@@ -57,7 +62,7 @@ function leaveRoom(error) {
 async function enter() {
   screen('wait', panel('Odaya bağlanılıyor…'));
   openedAt = Date.now();
-  stAt = online = 0;
+  stAt = online = finalAt = 0;
   wanted = '';
   me = pick = clock = null;
   try {
@@ -142,15 +147,25 @@ function render() {
       });
     });
   }
-  const [ok, pts, total, rank, good = 0, base = 0] = res || [-1, 0, 0, 0];
+  const [ok, pts, total, rank, good = 0, base = 0, run = 0, gap = 0] = res || [-1, 0, 0, 0];
   if (s.phase === 'final') {
-    return screen('final', `<main class="center-page ${rank <= 3 ? 'win' : ''}"><p class="step">Oyun bitti</p><div class="hero">${avatar(me.av, 'good')}</div><p class="rank">${rank}.</p><h1>${rank === 1 ? 'Birinci oldun!' : rank <= 3 ? 'Kürsüdesin!' : 'Eline sağlık'}</h1><p>${fmt(total)} puan, ${good}/${s.total} doğru</p></main>${foot}`);
+    finalAt ||= Date.now();
+    if (Date.now() - finalAt < PODIUM_MS) { // sürpriz bozulmasın, kürsü önce büyük ekranda açılsın
+      return screen('drum', `<main class="center-page"><div class="hero">${avatar(me.av)}</div><h1>Kürsü açıklanıyor</h1><p>Gözün büyük ekranda olsun!</p></main>${foot}`);
+    }
+    return screen('final', `<main class="center-page ${rank <= 3 ? 'win' : ''}"><p class="step">Oyun bitti</p><div class="hero">${avatar(me.av, 'good')}</div><p class="rank">${rank}.</p><h1>${rank === 1 ? 'Birinci oldun!' : rank <= 3 ? 'Kürsüdesin!' : 'Eline sağlık'}</h1><p>${fmt(total)} puan, ${good}/${s.total} doğru</p></main>${foot}`, () => {
+      if (!total || rank > 3) return;
+      confetti(70, 0.5, 0.5);
+      if (rank === 1) { later(700, () => confetti(50, 0.2, 0.5)); later(1300, () => confetti(50, 0.8, 0.5)); fireworks(5); }
+    });
   }
   const right = s.correct.map(c => esc(s.opts[c])).join(', ');
   screen(`res${s.q}`, `<main class="center-page ${ok === 1 ? 'good' : ok === 0 ? 'bad' : ''}">${head}<div class="hero">${avatar(me.av, ok === 1 ? 'good' : 'bad')}</div>
     <h1>${ok === 1 ? 'Doğru!' : ok === 0 ? 'Yanlış' : 'Cevap vermedin'}</h1>
     ${ok === 1 ? `<p class="pts">+${fmt(pts)}</p>${pts ? `<p>Doğruluk ${fmt(base)} + hız ${fmt(pts - base)}</p>` : ''}` : `<p>Doğru cevap: <b>${right}</b></p>`}
-    <p>${rank}. sıradasın</p></main>${foot}`);
+    ${run >= 2 ? `<p class="run">Üst üste ${run} doğru!</p>` : ''}
+    <p>${s.q === s.total - 1 ? 'Sıralama birazdan açıklanacak' : `${rank}. sıradasın${gap ? `, bir üst sıraya ${fmt(gap)} puan` : ''}`}</p></main>${foot}`,
+  () => { if (ok === 1) confetti(run >= 3 ? 70 : 40, 0.5, 0.4); });
 }
 
 function tick() {
@@ -167,6 +182,7 @@ function tick() {
     if (wanted && me.no === null) { lastTry = now; room.send({ t: 'join', pid, name: wanted }); }
     else if (me.no !== null && pick && st.phase === 'question' && pick.q === st.q && !acked()) { lastTry = now; room.send({ t: 'a', pid, ...pick }); }
   }
+  if (drawn === 'drum' && now - finalAt >= PODIUM_MS) render();
   const bar = $('#pt');
   if (bar && clock) bar.style.transform = `scaleX(${clamp((clock.end - now) / clock.limit, 0, 1)})`;
   document.body.classList.toggle('lost', !!st && st.phase !== 'final' && now - stAt > 9000);
