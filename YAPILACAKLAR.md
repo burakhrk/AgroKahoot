@@ -4,3 +4,5 @@
 - [ ] Kutlama efektleri: doğru cevap, kürsü ve birincilik anları
 - [ ] Yarış yorumları: "Kıran kırana bir yarış", "Lider arayı açtı" gibi, puan farkına göre sıralama ekranında
 - [ ] Her oyuncuya rastgele avatar: lobide, sıralamada, kürsüde ve telefonda görünsün
+- [ ] Telefon uyumu: soru ekranı farklı cihazlarda bozulmasın (küçük ve büyük ekran, yatay tutuş, uzun soru ve şıklar, büyük yazı tipi ayarı, iPhone Safari ve Android Chrome)
+- [ ] Telefon performansı: eski telefonlarda ve yavaş internette hızlı açılsın, animasyonlar takılmasın
