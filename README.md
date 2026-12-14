@@ -12,7 +12,7 @@ GitHub Pages üzerinde çalışan, QR kodla katılınan canlı quiz. Sunucu, üy
 3. `https://KULLANICI.github.io/DEPO/admin.html` adresini aç, quiz hazırla, Başlat'a bas.
 
 Yerelde denemek için: `python -m http.server 8123` ve `http://localhost:8123/admin.html`.
-Telefonlar yerel adresi açamaz; telefonla deneme için site yayında olmalı.
+Yerelde açılan oyunun QR kodu canlı siteye gider (`js/host.js` içindeki `SITE_URL`). Telefonlar katılabilir, ama önce son değişiklikler push'lanmış olmalı.
 
 ## Nasıl çalışıyor
 

@@ -23,12 +23,13 @@ async function deriveKey(code) {
     base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-/** role: 'host' | 'player'. onMessage(obj), onStatus(bagliAktariciSayisi) */
-export async function openRoom(code, role, onMessage, onStatus = () => {}) {
+/** me: sunucuda null, oyuncuda kısa kimlik. onMessage(obj), onStatus(bagliAktariciSayisi) */
+export async function openRoom(code, me, onMessage, onStatus = () => {}) {
   const key = await deriveKey(code);
   const room = `agrokahoot/v1/${(await sha('oda:' + code)).slice(0, 24)}`;
-  const inbox = `${room}/${role === 'host' ? 'p' : 'h'}`;
-  const outbox = `${room}/${role === 'host' ? 'h' : 'p'}`;
+  // Oyuncu hem ortak yayını hem yalnızca kendine gelen mesajları dinler.
+  const inbox = me ? [`${room}/h`, `${room}/h/${me}`] : `${room}/p`;
+  const outbox = `${room}/${me ? 'p' : 'h'}`;
   const seen = new Set();
   const up = new Set();
 
@@ -62,14 +63,14 @@ export async function openRoom(code, role, onMessage, onStatus = () => {}) {
   });
 
   return {
-    async send(m) {
+    async send(m, to) {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ct = new Uint8Array(await crypto.subtle.encrypt(
         { name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify({ id: uid(8), m }))));
       const out = new Uint8Array(12 + ct.length);
       out.set(iv);
       out.set(ct, 12);
-      for (const c of clients) if (c.connected) c.publish(outbox, out);
+      for (const c of clients) if (c.connected) c.publish(to ? `${outbox}/${to}` : outbox, out);
     },
     close() { clients.forEach(c => c.end(true)); },
   };

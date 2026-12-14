@@ -5,25 +5,29 @@ import { openRoom, sha } from './net.js';
 import * as db from './store.js';
 import qrcode from '../vendor/qrcode.js';
 
+// Yerelde açıkken QR buraya gider: telefonlar localhost'a ulaşamaz, oda ise iki adreste de aynıdır.
+const SITE_URL = 'https://burakhrk.github.io/AgroKahoot/';
 const READY_MS = 5000;    // soruyu okuma süresi
 const GRACE_MS = 800;     // son anda basılan cevabın yolda geçen süresi
 const BEAT_MS = 2500;     // durum tekrar yayını (kaçan mesajları telafi eder)
 const AWAY_MS = 25000;    // bu kadar ses çıkmayan oyuncu "herkes cevapladı" hesabına katılmaz
+const PUBLISH_GAP_MS = 500; // ardışık yayınlar arası en kısa süre
 const MAX_PLAYERS = 200;
 
 export function mountGame(root, quiz, saved) {
   const g = saved || {
     id: uid(), code: String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000),
     title: quiz.title || 'Adsız quiz', at: Date.now(),
-    phase: 'lobby', qi: 0, since: Date.now(), players: [], kicked: [],
+    phase: 'lobby', qi: 0, since: Date.now(), nextNo: 0, players: [], kicked: [],
   };
   const seen = new Map(g.players.map(p => [p.pid, Date.now()]));
   const pubs = new Map(); // pid -> herkese açık kısa kimlik
   let room = null, dead = false, online = 0, lastN = 0, lastSent = 0, pending = null;
 
-  const joinUrl = new URL(`./?oda=${g.code}`, location.href).href;
-  const shortUrl = new URL('./', location.href).href.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const isLocal = /^(localhost|127\.|\[::1\])/.test(location.host);
+  const site = isLocal ? SITE_URL : new URL('./', location.href).href;
+  const joinUrl = `${site}?oda=${g.code}`;
+  const shortUrl = site.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
   const Q = () => quiz.questions[g.qi];
   // Sıralama: puan, eşitse doğru sayısı, o da eşitse doğru cevaplarda harcanan süre.
@@ -37,7 +41,7 @@ export function mountGame(root, quiz, saved) {
     list.forEach((s, i) => { s.rank = i && !compare(list[i - 1], s) ? list[i - 1].rank : i + 1; });
     return list;
   }
-  const detail = s => `${s.good}/${g.qi + 1} doğru${s.good ? `, ort. ${(s.ms / s.good / 1000).toFixed(1).replace('.', ',')} sn` : ''}`;
+  const detail = s => `${s.good}/${g.qi + 1} doğru`;
   const answered = () => g.players.filter(p => p.answers[g.qi]);
   const scored = () => ['reveal', 'board', 'final'].includes(g.phase);
   const left = () => {
@@ -51,20 +55,19 @@ export function mountGame(root, quiz, saved) {
     lastN = Math.max(lastN + 1, Date.now());
     const s = {
       n: lastN, phase: g.phase, title: g.title, q: g.qi, total: quiz.questions.length,
-      players: Object.fromEntries(g.players.map(p => [pubs.get(p.pid), p.name])),
-      kicked: g.kicked.map(k => pubs.get(k)), full: g.players.length >= MAX_PLAYERS,
+      full: g.players.length >= MAX_PLAYERS,
     };
     if (g.phase !== 'lobby') Object.assign(s, { text: q.text, count: q.opts.length, limit: q.limit * 1000, left: left() });
     if (g.phase === 'question' || scored()) {
       s.opts = q.opts;
-      s.ans = answered().map(p => pubs.get(p.pid));
+      s.ans = answered().map(p => p.no.toString(36)).join(' '); // kimlik yerine kısa numara: 150 kişide yayın küçük kalsın
     }
     if (scored()) { // doğru cevap ancak süre bittikten sonra yayınlanır
       s.correct = q.correct;
       s.res = {};
       for (const { p, total, good, rank } of standings()) {
         const a = p.answers[g.qi];
-        s.res[pubs.get(p.pid)] = [a ? (a.ok ? 1 : 0) : -1, a?.p || 0, total, rank, good, a?.ok ? q.points / 2 : 0];
+        s.res[p.no] = [a ? (a.ok ? 1 : 0) : -1, a?.p || 0, total, rank, good, a?.ok ? q.points / 2 : 0];
       }
     }
     return s;
@@ -72,8 +75,8 @@ export function mountGame(root, quiz, saved) {
 
   function publish(now) {
     if (dead || !room) return;
-    if (!now && Date.now() - lastSent < 250) {
-      pending ??= setTimeout(() => { pending = null; publish(true); }, 250);
+    if (!now && Date.now() - lastSent < PUBLISH_GAP_MS) {
+      pending ??= setTimeout(() => { pending = null; publish(true); }, PUBLISH_GAP_MS);
       return;
     }
     clearTimeout(pending);
@@ -82,27 +85,34 @@ export function mountGame(root, quiz, saved) {
     room.send(snapshot());
   }
 
+  // Oyuncunun numarası ve adı yalnızca kendisine gider.
+  const tell = pid => {
+    const p = g.players.find(x => x.pid === pid);
+    room?.send({ me: p ? { no: p.no, name: p.name } : { no: null, kicked: g.kicked.includes(pid) } }, pubs.get(pid));
+  };
+
   async function receive(m) {
     if (dead || !m || typeof m.pid !== 'string' || m.pid.length > 64) return;
     if (!pubs.has(m.pid)) pubs.set(m.pid, (await sha(m.pid)).slice(0, 10));
     const p = g.players.find(x => x.pid === m.pid);
     if (p) seen.set(m.pid, Date.now());
 
-    if (m.t === 'hi') return publish();
+    if (m.t === 'hi') { if (m.need) { tell(m.pid); publish(); } return; }
     if (m.t === 'join') {
-      if (p || g.kicked.includes(m.pid) || g.phase === 'final' || g.players.length >= MAX_PLAYERS) return publish();
+      if (p || g.kicked.includes(m.pid) || g.phase === 'final' || g.players.length >= MAX_PLAYERS) return tell(m.pid);
       const base = String(m.name || '').replace(/\s+/g, ' ').trim().slice(0, 20);
       if (!base) return;
       let name = base, k = 2;
       const taken = new Set(g.players.map(x => x.name.toLocaleLowerCase('tr')));
       while (taken.has(name.toLocaleLowerCase('tr'))) name = `${base} ${k++}`;
-      const np = { pid: m.pid, name, answers: [] };
+      const np = { pid: m.pid, no: g.nextNo++, name, answers: [] };
       g.players.push(np);
       seen.set(m.pid, Date.now());
       if (g.phase === 'lobby') addChip(np);
       updateCounts();
       save();
-      return publish();
+      tell(np.pid);
+      return;
     }
     if (m.t === 'a' && p && g.phase === 'question' && m.q === g.qi && !p.answers[g.qi]) {
       const q = Q();
@@ -158,6 +168,7 @@ export function mountGame(root, quiz, saved) {
 
   function updateCounts() {
     const c = $('#count', root);
+    $('#chips', root)?.classList.toggle('many', g.players.length > 30);
     if (c) c.textContent = g.phase === 'lobby' ? `${g.players.length} oyuncu` : `${answered().length} / ${g.players.length}`;
     const s = $('#start', root);
     if (s) s.disabled = !g.players.length;
@@ -185,7 +196,7 @@ export function mountGame(root, quiz, saved) {
         <section class="who">
           <div class="row spread"><span class="net" id="net"></span><span class="row"><button class="btn small ghost" data-act="full">Tam ekran</button><button class="btn small ghost" data-act="quit">Çık</button></span></div>
           <h1>${esc(g.title)}</h1>
-          ${isLocal ? '<p class="localwarn">Şu an yalnızca bu bilgisayarda açık. Telefonlar QR’ı açabilsin diye siteyi yayınla.</p>' : ''}
+          ${isLocal ? '<p class="localwarn">Yerel sürüm açık. QR canlı siteye gider, son değişiklikleri push’lamış olman gerekir.</p>' : ''}
           <div id="chips">${g.players.map(chip).join('')}</div>
           <p id="wait">Oyuncular bekleniyor…</p>
           <div class="row spread foot"><b id="count"></b><button class="btn big" id="start" data-act="next">Oyunu başlat</button></div>
@@ -263,6 +274,7 @@ export function mountGame(root, quiz, saved) {
       if (!p || !confirm(`${p.name} oyundan çıkarılsın mı?`)) return;
       g.players = g.players.filter(x => x !== p);
       g.kicked.push(p.pid);
+      tell(p.pid);
       el.remove();
       updateCounts();
       save();
@@ -275,7 +287,7 @@ export function mountGame(root, quiz, saved) {
   if (!saved) save();
   (async () => {
     for (const pid of [...g.players.map(p => p.pid), ...g.kicked]) pubs.set(pid, (await sha(pid)).slice(0, 10));
-    const r = await openRoom(g.code, 'host', receive, n => {
+    const r = await openRoom(g.code, null, receive, n => {
       const was = online;
       online = n;
       updateNet();

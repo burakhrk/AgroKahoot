@@ -3,6 +3,7 @@ import { openRoom, sha } from './net.js';
 
 const app = $('#app');
 let code = (new URLSearchParams(location.search).get('oda') || '').replace(/\D/g, '').slice(0, 6);
+let me = null;          // { no, name, kicked }: sunucunun yalnızca bize gönderdiği kimlik
 let room = null, pid, pub, st = null, stAt = 0, openedAt = 0, online = 0;
 let wanted = '';        // gönderilen isim (sunucu onaylayana kadar tekrarlanır)
 let pick = null;        // { q, c, e }
@@ -48,7 +49,7 @@ function codeScreen(error = '') {
 function leaveRoom(error) {
   room?.close();
   room = null;
-  st = null;
+  st = me = null;
   codeScreen(error);
 }
 
@@ -57,12 +58,12 @@ async function enter() {
   openedAt = Date.now();
   stAt = online = 0;
   wanted = '';
-  pick = clock = null;
+  me = pick = clock = null;
   try {
     pid = remember('ak.pid.' + code, () => uid(16));
     pub = (await sha(pid)).slice(0, 10);
-    room = await openRoom(code, 'player', onState, n => {
-      if (n > online) room?.send({ t: 'hi', pid });
+    room = await openRoom(code, pub, onMessage, n => {
+      if (n > online) room?.send({ t: 'hi', pid, need: 1 });
       online = n;
     });
   } catch {
@@ -71,8 +72,14 @@ async function enter() {
   navigator.wakeLock?.request('screen').catch(() => {});
 }
 
-function onState(s) {
-  if (!room || (st && s.n <= st.n)) return; // iki aktarıcıdan gelen eski kopya
+function onMessage(s) {
+  if (!room) return;
+  if (s.me) {
+    me = s.me;
+    if (st) render();
+    return;
+  }
+  if (st && s.n <= st.n) return; // iki aktarıcıdan gelen eski kopya
   st = s;
   stAt = Date.now();
   if (s.phase === 'question' && clock?.q !== s.q) clock = { q: s.q, end: Date.now() + s.left, limit: s.limit };
@@ -102,18 +109,21 @@ function nameScreen() {
   });
 }
 
+const acked = () => st.ans.split(' ').includes(me.no.toString(36));
+
 function render() {
-  const s = st, me = s.players[pub];
-  if (s.kicked.includes(pub)) return screen('kicked', panel('Oyundan çıkarıldın', 'Sunucu seni odadan çıkardı.'));
-  if (!me) return nameScreen();
-  const res = s.res?.[pub];
-  const foot = `<footer class="me"><span>${esc(me)}</span>${res ? `<b>${fmt(res[2])}</b>` : ''}</footer>`;
+  const s = st;
+  if (!me) return; // kimliğimiz henüz gelmedi
+  if (me.kicked) return screen('kicked', panel('Oyundan çıkarıldın', 'Sunucu seni odadan çıkardı.'));
+  if (me.no === null) return nameScreen();
+  const res = s.res?.[me.no];
+  const foot = `<footer class="me"><span>${esc(me.name)}</span>${res ? `<b>${fmt(res[2])}</b>` : ''}</footer>`;
   const head = `<p class="step">Soru ${s.q + 1} / ${s.total}</p>`;
 
-  if (s.phase === 'lobby') return screen('lobby' + me, panel('İçeridesin!', 'Adını büyük ekranda görüyor musun? Oyun birazdan başlıyor.') + foot);
+  if (s.phase === 'lobby') return screen('lobby' + me.name, panel('İçeridesin!', 'Adını büyük ekranda görüyor musun? Oyun birazdan başlıyor.') + foot);
   if (s.phase === 'ready') return screen('ready' + s.q, `<main class="center-page">${head}<h1>${esc(s.text)}</h1><p>Hazır ol, şıklar geliyor</p></main>${foot}`);
   if (s.phase === 'question') {
-    const sent = s.ans.includes(pub);
+    const sent = acked();
     if (sent || pick?.q === s.q) {
       return screen(`sent${s.q}${sent}`, panel(sent ? 'Cevabın alındı' : 'Gönderiliyor…',
         'Süre bitince sonucu göreceksin.', pick?.q === s.q ? `<div class="picked c${pick.c}">${icon(pick.c)}<span>${esc(s.opts[pick.c])}</span></div>` : '') + foot);
@@ -145,15 +155,16 @@ function render() {
 function tick() {
   if (!room) return;
   const now = Date.now();
-  if (!st) {
+  if (!st || !me) {
     if (now - openedAt > 12000) {
       return leaveRoom(online ? 'Bu kodla açık bir oda bulunamadı. Kodu kontrol et.' : 'İnternete bağlanılamadı. Wi-Fi yerine mobil veriyi dene.');
     }
   }
-  if (now - lastPing > (st ? 8000 : 1500)) { lastPing = now; room.send({ t: 'hi', pid }); }
-  if (now - lastTry > 1000 && st) {
-    if (wanted && !st.players[pub]) { lastTry = now; room.send({ t: 'join', pid, name: wanted }); }
-    else if (pick && st.phase === 'question' && pick.q === st.q && !st.ans.includes(pub)) { lastTry = now; room.send({ t: 'a', pid, ...pick }); }
+  const need = !st || !me;
+  if (now - lastPing > (need ? 2000 : 8000)) { lastPing = now; room.send({ t: 'hi', pid, ...(need && { need: 1 }) }); }
+  if (now - lastTry > 1500 && st && me && !me.kicked) {
+    if (wanted && me.no === null) { lastTry = now; room.send({ t: 'join', pid, name: wanted }); }
+    else if (me.no !== null && pick && st.phase === 'question' && pick.q === st.q && !acked()) { lastTry = now; room.send({ t: 'a', pid, ...pick }); }
   }
   const bar = $('#pt');
   if (bar && clock) bar.style.transform = `scaleX(${clamp((clock.end - now) / clock.limit, 0, 1)})`;
