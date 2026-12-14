@@ -11,12 +11,12 @@ export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // Her şıkkın rengi ve simgesi: renk körlüğünde de ayırt edilsin diye ikisi birlikte kullanılır.
 const ICONS = [
-  '<path d="M16 5c-2-2-5-2-5-2s0 3 3 4c-6-1-10 3-10 10 0 6 5 11 12 11s12-5 12-11c0-7-4-11-10-10 3-1 4-4 4-4s-4 0-6 2z"/>',
-  '<path d="M16 2s10 11 10 18a10 10 0 0 1-20 0C6 13 16 2 16 2z"/>',
-  '<circle cx="16" cy="16" r="7"/><path d="M16 1v5M16 26v5M1 16h5M26 16h5M5.4 5.4l3.5 3.5M23.1 23.1l3.5 3.5M5.4 26.6l3.5-3.5M23.1 8.9l3.5-3.5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>',
-  '<path d="M28 4C12 3 3 10 4 22c0 2 1 3 1 3C9 18 14 14 21 11 15 16 10 21 7 28l3 1 2-4c11 2 17-7 16-21z"/>',
+  '<path d="M13 3h6v5.3a11 11 0 1 1-6 0z"/>',
+  '<path fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M16 2v28M4 9l24 14M28 9 4 23M12 4l4 4 4-4M12 28l4-4 4 4M3.5 14l5.5-2-1-5.5M28.5 18 23 20l1 5.5M28.5 14 23 12l1-5.5M3.5 18 9 20l-1 5.5"/>',
+  '<path d="m16 2 4.2 9.3 10.1 1.1-7.5 6.8 2.1 10L16 24.1 7.1 29.2l2.1-10-7.5-6.8 10.1-1.1z"/>',
+  '<path d="M16 1 7 12h4l-6 7h5l-7 8h10v4h6v-4h10l-7-8h5l-6-7h4z"/>',
 ];
-export const NAMES = ['Domates', 'Damla', 'Güneş', 'Yaprak'];
+export const NAMES = ['Top süs', 'Kar tanesi', 'Yıldız', 'Çam'];
 export const icon = i => `<svg class="ico" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">${ICONS[i]}</svg>`;
 
 let toastTimer;

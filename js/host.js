@@ -3,6 +3,7 @@
 import { $, esc, uid, fmt, clamp, icon, toast } from './common.js';
 import { openRoom, sha } from './net.js';
 import * as db from './store.js';
+import { avatar, randomAvatar } from './avatars.js';
 import qrcode from '../vendor/qrcode.js';
 
 // Yerelde açıkken QR buraya gider: telefonlar localhost'a ulaşamaz, oda ise iki adreste de aynıdır.
@@ -88,7 +89,7 @@ export function mountGame(root, quiz, saved) {
   // Oyuncunun numarası ve adı yalnızca kendisine gider.
   const tell = pid => {
     const p = g.players.find(x => x.pid === pid);
-    room?.send({ me: p ? { no: p.no, name: p.name } : { no: null, kicked: g.kicked.includes(pid) } }, pubs.get(pid));
+    room?.send({ me: p ? { no: p.no, name: p.name, av: p.av } : { no: null, kicked: g.kicked.includes(pid) } }, pubs.get(pid));
   };
 
   async function receive(m) {
@@ -105,7 +106,7 @@ export function mountGame(root, quiz, saved) {
       let name = base, k = 2;
       const taken = new Set(g.players.map(x => x.name.toLocaleLowerCase('tr')));
       while (taken.has(name.toLocaleLowerCase('tr'))) name = `${base} ${k++}`;
-      const np = { pid: m.pid, no: g.nextNo++, name, answers: [] };
+      const np = { pid: m.pid, no: g.nextNo++, av: randomAvatar(g.players.map(x => x.av)), name, answers: [] };
       g.players.push(np);
       seen.set(m.pid, Date.now());
       if (g.phase === 'lobby') addChip(np);
@@ -163,12 +164,14 @@ export function mountGame(root, quiz, saved) {
       <span class="joincode">${esc(shortUrl)} <b>${g.code}</b></span>
       <span class="row"><span class="net" id="net"></span><button class="btn small ghost" data-act="full">Tam ekran</button>${btn}</span></header>`;
 
-  const chip = p => `<button class="chip" data-act="kick" data-pid="${esc(p.pid)}" title="Oyundan çıkar">${esc(p.name)}</button>`;
-  function addChip(p) { $('#chips', root)?.insertAdjacentHTML('beforeend', chip(p)); }
+  const chip = p => `<button class="chip" data-act="kick" data-pid="${esc(p.pid)}" title="Oyundan çıkar">${avatar(p.av)}<span>${esc(p.name)}</span></button>`;
+  function addChip(p) { $('#chips', root)?.insertAdjacentHTML('afterbegin', chip(p)); }
 
   function updateCounts() {
     const c = $('#count', root);
-    $('#chips', root)?.classList.toggle('many', g.players.length > 30);
+    const chips = $('#chips', root);
+    chips?.classList.toggle('many', g.players.length > 10);
+    chips?.classList.toggle('crowd', g.players.length > 40);
     if (c) c.textContent = g.phase === 'lobby' ? `${g.players.length} oyuncu` : `${answered().length} / ${g.players.length}`;
     const s = $('#start', root);
     if (s) s.disabled = !g.players.length;
@@ -197,7 +200,7 @@ export function mountGame(root, quiz, saved) {
           <div class="row spread"><span class="net" id="net"></span><span class="row"><button class="btn small ghost" data-act="full">Tam ekran</button><button class="btn small ghost" data-act="quit">Çık</button></span></div>
           <h1>${esc(g.title)}</h1>
           ${isLocal ? '<p class="localwarn">Yerel sürüm açık. QR canlı siteye gider, son değişiklikleri push’lamış olman gerekir.</p>' : ''}
-          <div id="chips">${g.players.map(chip).join('')}</div>
+          <div id="chips">${[...g.players].reverse().map(chip).join('')}</div>
           <p id="wait">Oyuncular bekleniyor…</p>
           <div class="row spread foot"><b id="count"></b><button class="btn big" id="start" data-act="next">Oyunu başlat</button></div>
         </section></div>`;
@@ -223,21 +226,25 @@ export function mountGame(root, quiz, saved) {
         const before = g.qi ? new Map(standings(g.qi - 1).map(s => [s.p, s.rank])) : null;
         return standings().slice(0, 5).map(s => {
           const a = s.p.answers[g.qi], d = before ? before.get(s.p) - s.rank : 0;
-          return `<li><span class="pos">${s.rank}</span><span class="grow">${esc(s.p.name)}<small>${detail(s)}</small></span>
+          return `<li><span class="pos">${s.rank}</span><span class="disc">${avatar(s.p.av)}</span><span class="grow">${esc(s.p.name)}<small>${detail(s)}</small></span>
             ${d ? `<span class="move">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</span>` : ''}<span class="gain">${a?.p ? '+' + fmt(a.p) : ''}</span><b>${fmt(s.total)}</b></li>`;
         }).join('');
       })()}</ol></div>`,
     final() {
       const r = standings(), pod = [1, 0, 2].filter(i => r[i]);
       return `<div class="final"><h1>${esc(g.title)}</h1>
-        <div class="podium">${pod.map(i => `<div class="p${i + 1}"><span class="name">${esc(r[i].p.name)}</span><span>${fmt(r[i].total)} puan</span><small>${detail(r[i])}</small><i>${r[i].rank}</i></div>`).join('')}</div>
-        ${r.length > 3 ? `<ol class="rest" start="4">${r.slice(3).map(s => `<li>${s.rank}. ${esc(s.p.name)} <b>${fmt(s.total)}</b> <small>${detail(s)}</small></li>`).join('')}</ol>` : ''}
+        <div class="podium">${pod.map(i => `<div class="p${i + 1}"><span class="name">${esc(r[i].p.name)}</span><span>${fmt(r[i].total)} puan</span><small>${detail(r[i])}</small>${avatar(r[i].p.av, 'good')}<i>${r[i].rank}</i></div>`).join('')}</div>
+        ${r.length > 3 ? `<ol class="rest" start="4">${r.slice(3).map(s => `<li>${s.rank}. ${avatar(s.p.av)} ${esc(s.p.name)} <b>${fmt(s.total)}</b> <small>${detail(s)}</small></li>`).join('')}</ol>` : ''}
         <div class="row center"><a class="btn ghost" href="#/">Quizlere dön</a><a class="btn" href="#/sonuc/${g.id}">Tüm cevapları gör</a></div></div>`;
     },
   };
 
+  // Kar yalnızca bekleme ekranlarında yağar, soru ekranı sade kalır.
+  const snow = () => ['lobby', 'final'].includes(g.phase)
+    ? `<div class="snow" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => `<i style="left:${(i * 37) % 100}%;--s:${4 + (i * 7) % 7}px;animation-duration:${9 + (i * 5) % 8}s;animation-delay:-${(i * 3.1) % 16}s"></i>`).join('')}</div>` : '';
+
   function draw() {
-    root.innerHTML = `<div class="show">${views[g.phase]()}</div>`;
+    root.innerHTML = `<div class="show s-${g.phase}">${snow()}${views[g.phase]()}</div>`;
     updateCounts();
     updateNet();
     tick();

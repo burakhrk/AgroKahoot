@@ -1,5 +1,6 @@
 import { $, esc, uid, fmt, clamp, icon, NAMES } from './common.js';
 import { openRoom, sha } from './net.js';
+import { avatar, randomAvatar } from './avatars.js';
 
 const app = $('#app');
 let code = (new URLSearchParams(location.search).get('oda') || '').replace(/\D/g, '').slice(0, 6);
@@ -29,7 +30,7 @@ const panel = (title, text = '', extra = '') =>
   `<main class="center-page"><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${extra}</main>`;
 
 function codeScreen(error = '') {
-  screen('code' + error, `<main class="center-page"><p class="logo">AgroKahoot</p>
+  screen('code' + error, `<main class="center-page"><div class="trio">${avatar(randomAvatar())}${avatar(randomAvatar())}${avatar(randomAvatar())}</div><p class="logo">AgroKahoot</p>
     <form id="f" class="join"><label for="c">Oda kodu</label>
       <input id="c" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456" value="${esc(code)}">
       ${error ? `<p class="err" role="alert">${error}</p>` : ''}
@@ -117,10 +118,10 @@ function render() {
   if (me.kicked) return screen('kicked', panel('Oyundan çıkarıldın', 'Sunucu seni odadan çıkardı.'));
   if (me.no === null) return nameScreen();
   const res = s.res?.[me.no];
-  const foot = `<footer class="me"><span>${esc(me.name)}</span>${res ? `<b>${fmt(res[2])}</b>` : ''}</footer>`;
+  const foot = `<footer class="me">${avatar(me.av)}<span class="grow">${esc(me.name)}</span>${res ? `<b>${fmt(res[2])}</b>` : ''}</footer>`;
   const head = `<p class="step">Soru ${s.q + 1} / ${s.total}</p>`;
 
-  if (s.phase === 'lobby') return screen('lobby' + me.name, panel('İçeridesin!', 'Adını büyük ekranda görüyor musun? Oyun birazdan başlıyor.') + foot);
+  if (s.phase === 'lobby') return screen('lobby' + me.name, `<main class="center-page"><div class="hero">${avatar(me.av)}</div><h1>İçeridesin!</h1><p>Karakterini büyük ekranda bul. Oyun birazdan başlıyor.</p></main>` + foot);
   if (s.phase === 'ready') return screen('ready' + s.q, `<main class="center-page">${head}<h1>${esc(s.text)}</h1><p>Hazır ol, şıklar geliyor</p></main>${foot}`);
   if (s.phase === 'question') {
     const sent = acked();
@@ -143,10 +144,10 @@ function render() {
   }
   const [ok, pts, total, rank, good = 0, base = 0] = res || [-1, 0, 0, 0];
   if (s.phase === 'final') {
-    return screen('final', `<main class="center-page ${rank <= 3 ? 'win' : ''}"><p class="step">Oyun bitti</p><p class="rank">${rank}.</p><h1>${rank === 1 ? 'Birinci oldun!' : rank <= 3 ? 'Kürsüdesin!' : 'Eline sağlık'}</h1><p>${fmt(total)} puan, ${good}/${s.total} doğru</p></main>${foot}`);
+    return screen('final', `<main class="center-page ${rank <= 3 ? 'win' : ''}"><p class="step">Oyun bitti</p><div class="hero">${avatar(me.av, 'good')}</div><p class="rank">${rank}.</p><h1>${rank === 1 ? 'Birinci oldun!' : rank <= 3 ? 'Kürsüdesin!' : 'Eline sağlık'}</h1><p>${fmt(total)} puan, ${good}/${s.total} doğru</p></main>${foot}`);
   }
   const right = s.correct.map(c => esc(s.opts[c])).join(', ');
-  screen(`res${s.q}`, `<main class="center-page ${ok === 1 ? 'good' : ok === 0 ? 'bad' : ''}">${head}
+  screen(`res${s.q}`, `<main class="center-page ${ok === 1 ? 'good' : ok === 0 ? 'bad' : ''}">${head}<div class="hero">${avatar(me.av, ok === 1 ? 'good' : 'bad')}</div>
     <h1>${ok === 1 ? 'Doğru!' : ok === 0 ? 'Yanlış' : 'Cevap vermedin'}</h1>
     ${ok === 1 ? `<p class="pts">+${fmt(pts)}</p>${pts ? `<p>Doğruluk ${fmt(base)} + hız ${fmt(pts - base)}</p>` : ''}` : `<p>Doğru cevap: <b>${right}</b></p>`}
     <p>${rank}. sıradasın</p></main>${foot}`);
