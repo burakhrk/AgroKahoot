@@ -26,8 +26,18 @@ export function mountGame(root, quiz, saved) {
   const isLocal = /^(localhost|127\.|\[::1\])/.test(location.host);
 
   const Q = () => quiz.questions[g.qi];
-  const total = p => p.answers.reduce((s, a) => s + (a?.p || 0), 0);
-  const ranked = () => [...g.players].sort((a, b) => total(b) - total(a));
+  // Sıralama: puan, eşitse doğru sayısı, o da eşitse doğru cevaplarda harcanan süre.
+  const stats = (p, upto = g.qi) => {
+    const good = p.answers.slice(0, upto + 1).filter(a => a?.ok);
+    return { p, total: good.reduce((s, a) => s + a.p, 0), good: good.length, ms: good.reduce((s, a) => s + a.e, 0) };
+  };
+  const compare = (a, b) => b.total - a.total || b.good - a.good || a.ms - b.ms;
+  function standings(upto = g.qi) {
+    const list = g.players.map(p => stats(p, upto)).sort(compare);
+    list.forEach((s, i) => { s.rank = i && !compare(list[i - 1], s) ? list[i - 1].rank : i + 1; });
+    return list;
+  }
+  const detail = s => `${s.good}/${g.qi + 1} doğru${s.good ? `, ort. ${(s.ms / s.good / 1000).toFixed(1).replace('.', ',')} sn` : ''}`;
   const answered = () => g.players.filter(p => p.answers[g.qi]);
   const scored = () => ['reveal', 'board', 'final'].includes(g.phase);
   const left = () => {
@@ -52,12 +62,10 @@ export function mountGame(root, quiz, saved) {
     if (scored()) { // doğru cevap ancak süre bittikten sonra yayınlanır
       s.correct = q.correct;
       s.res = {};
-      let rank = 0, prev = null;
-      ranked().forEach((p, i) => {
-        const a = p.answers[g.qi], t = total(p);
-        if (t !== prev) { rank = i + 1; prev = t; }
-        s.res[pubs.get(p.pid)] = [a ? (a.ok ? 1 : 0) : -1, a?.p || 0, t, rank];
-      });
+      for (const { p, total, good, rank } of standings()) {
+        const a = p.answers[g.qi];
+        s.res[pubs.get(p.pid)] = [a ? (a.ok ? 1 : 0) : -1, a?.p || 0, total, rank, good, a?.ok ? q.points / 2 : 0];
+      }
     }
     return s;
   }
@@ -126,7 +134,7 @@ export function mountGame(root, quiz, saved) {
     db.put('results', g.id, {
       id: g.id, at: g.at, title: g.title,
       questions: quiz.questions.slice(0, n).map(({ text, opts, correct, points, limit }) => ({ text, opts, correct, points, limit })),
-      players: ranked().map(p => ({ name: p.name, total: total(p), answers: Array.from({ length: n }, (_, i) => p.answers[i] || null) })),
+      players: standings().map(({ p, total }) => ({ name: p.name, total, answers: Array.from({ length: n }, (_, i) => p.answers[i] || null) })),
     }).catch(() => toast('Sonuçlar kaydedilemedi: tarayıcı depolaması dolu olabilir.'));
   }
 
@@ -200,15 +208,19 @@ export function mountGame(root, quiz, saved) {
         <div class="opts">${q.opts.map((o, i) => `<div class="opt c${i} ${q.correct.includes(i) ? 'right' : 'dim'}">${icon(i)}<span>${esc(o)}</span>${q.correct.includes(i) ? '<b class="mark">✓ Doğru</b>' : ''}</div>`).join('')}</div>`;
     },
     board: () => `${top('<button class="btn small" data-act="next">Sonraki soru</button>')}
-      <div class="board"><h1>Sıralama</h1><ol>${ranked().slice(0, 5).map(p => {
-        const a = p.answers[g.qi];
-        return `<li><span class="grow">${esc(p.name)}</span><small>${a?.p ? '+' + fmt(a.p) : ''}</small><b>${fmt(total(p))}</b></li>`;
-      }).join('')}</ol></div>`,
+      <div class="board"><h1>Sıralama</h1><ol>${(() => {
+        const before = g.qi ? new Map(standings(g.qi - 1).map(s => [s.p, s.rank])) : null;
+        return standings().slice(0, 5).map(s => {
+          const a = s.p.answers[g.qi], d = before ? before.get(s.p) - s.rank : 0;
+          return `<li><span class="pos">${s.rank}</span><span class="grow">${esc(s.p.name)}<small>${detail(s)}</small></span>
+            ${d ? `<span class="move">${d > 0 ? '▲' : '▼'} ${Math.abs(d)}</span>` : ''}<span class="gain">${a?.p ? '+' + fmt(a.p) : ''}</span><b>${fmt(s.total)}</b></li>`;
+        }).join('');
+      })()}</ol></div>`,
     final() {
-      const r = ranked(), pod = [1, 0, 2].filter(i => r[i]);
+      const r = standings(), pod = [1, 0, 2].filter(i => r[i]);
       return `<div class="final"><h1>${esc(g.title)}</h1>
-        <div class="podium">${pod.map(i => `<div class="p${i + 1}"><span class="name">${esc(r[i].name)}</span><span>${fmt(total(r[i]))}</span><i>${i + 1}</i></div>`).join('')}</div>
-        ${r.length > 3 ? `<ol class="rest" start="4">${r.slice(3).map((p, i) => `<li>${i + 4}. ${esc(p.name)} <b>${fmt(total(p))}</b></li>`).join('')}</ol>` : ''}
+        <div class="podium">${pod.map(i => `<div class="p${i + 1}"><span class="name">${esc(r[i].p.name)}</span><span>${fmt(r[i].total)} puan</span><small>${detail(r[i])}</small><i>${r[i].rank}</i></div>`).join('')}</div>
+        ${r.length > 3 ? `<ol class="rest" start="4">${r.slice(3).map(s => `<li>${s.rank}. ${esc(s.p.name)} <b>${fmt(s.total)}</b> <small>${detail(s)}</small></li>`).join('')}</ol>` : ''}
         <div class="row center"><a class="btn ghost" href="#/">Quizlere dön</a><a class="btn" href="#/sonuc/${g.id}">Tüm cevapları gör</a></div></div>`;
     },
   };

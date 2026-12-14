@@ -131,14 +131,14 @@ function render() {
       });
     });
   }
-  const [ok, pts, total, rank] = res || [-1, 0, 0, 0];
+  const [ok, pts, total, rank, good = 0, base = 0] = res || [-1, 0, 0, 0];
   if (s.phase === 'final') {
-    return screen('final', `<main class="center-page ${rank <= 3 ? 'win' : ''}"><p class="step">Oyun bitti</p><p class="rank">${rank}.</p><h1>${rank === 1 ? 'Birinci oldun!' : rank <= 3 ? 'Kürsüdesin!' : 'Eline sağlık'}</h1><p>${fmt(total)} puan</p></main>${foot}`);
+    return screen('final', `<main class="center-page ${rank <= 3 ? 'win' : ''}"><p class="step">Oyun bitti</p><p class="rank">${rank}.</p><h1>${rank === 1 ? 'Birinci oldun!' : rank <= 3 ? 'Kürsüdesin!' : 'Eline sağlık'}</h1><p>${fmt(total)} puan, ${good}/${s.total} doğru</p></main>${foot}`);
   }
   const right = s.correct.map(c => esc(s.opts[c])).join(', ');
   screen(`res${s.q}`, `<main class="center-page ${ok === 1 ? 'good' : ok === 0 ? 'bad' : ''}">${head}
     <h1>${ok === 1 ? 'Doğru!' : ok === 0 ? 'Yanlış' : 'Cevap vermedin'}</h1>
-    ${ok === 1 ? `<p class="pts">+${fmt(pts)}</p>` : `<p>Doğru cevap: <b>${right}</b></p>`}
+    ${ok === 1 ? `<p class="pts">+${fmt(pts)}</p>${pts ? `<p>Doğruluk ${fmt(base)} + hız ${fmt(pts - base)}</p>` : ''}` : `<p>Doğru cevap: <b>${right}</b></p>`}
     <p>${rank}. sıradasın</p></main>${foot}`);
 }
 

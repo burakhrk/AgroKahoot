@@ -15,11 +15,10 @@ const newQuestion = (over = {}) =>
 function sampleQuiz() {
   const q = (text, opts, correct, extra) => newQuestion({ text, opts, correct: [correct], ...extra });
   return {
-    id: uid(), title: 'Örnek: Tarım bilgisi', updated: Date.now(), questions: [
+    id: uid(), title: 'Hızlı test (3 soru)', updated: Date.now(), questions: [
       q('Bitkiler fotosentez için havadan hangi gazı alır?', ['Oksijen', 'Karbondioksit', 'Azot', 'Helyum'], 1),
       q('Türkiye’de çay üretiminin merkezi hangi ildir?', ['Rize', 'Konya', 'Adana', 'Edirne'], 0),
       q('Hangisi köklerindeki bakteriler sayesinde toprağa azot bağlar?', ['Buğday', 'Mısır', 'Nohut', 'Ayçiçeği'], 2),
-      q('Domates botanik olarak bir meyvedir.', ['Doğru', 'Yanlış'], 0, { limit: 10 }),
     ],
   };
 }
@@ -73,6 +72,7 @@ async function listPage() {
         <span class="row"><a class="btn small" href="#/oyun">Devam et</a><button class="btn small ghost" data-act="drop">Kapat</button></span></div>` : ''}
       <div class="head"><h1>Quizler</h1>
         <div class="row"><label class="btn ghost">İçe aktar<input type="file" accept=".json,application/json" hidden id="imp"></label>
+        <button class="btn ghost" data-act="sample">3 soruluk test ekle</button>
         <button class="btn" data-act="new">Yeni quiz</button></div></div>
       ${quizzes.length ? `<ul class="list">${quizzes.map(q => `
         <li data-id="${q.id}">
@@ -83,7 +83,7 @@ async function listPage() {
             <button class="btn ghost small danger" data-act="del">Sil</button>
             <button class="btn small" data-act="play">Başlat</button>
           </div></li>`).join('')}</ul>`
-      : `<div class="empty"><p>Henüz quiz yok. Sıfırdan bir tane yaz ya da örnekle başla.</p><button class="btn ghost" data-act="sample">Örnek quiz ekle</button></div>`}
+      : `<div class="empty"><p>Henüz quiz yok. Yeni bir quiz yaz ya da 3 soruluk testle dene.</p></div>`}
       <p class="hint">Sorular ve sonuçlar bu tarayıcıda saklanır. Başka bilgisayara taşımak için dışa aktar.</p>`);
 
     const quizOf = el => quizzes.find(q => q.id === el.closest('li').dataset.id);
