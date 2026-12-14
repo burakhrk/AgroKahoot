@@ -1,0 +1,26 @@
+# AgroKahoot
+
+GitHub Pages üzerinde çalışan, QR kodla katılınan canlı quiz. Sunucu, üyelik ve derleme adımı yok.
+
+- `index.html`: oyuncuların telefondan açtığı sayfa (QR buraya gider)
+- `admin.html`: soru hazırlama, oyunu yönetme, sonuçlar
+
+## Yayınlama
+
+1. Bu klasörü bir GitHub deposuna gönder.
+2. Depoda Settings > Pages > Source: "Deploy from a branch", dal `main`, klasör `/ (root)`.
+3. `https://KULLANICI.github.io/DEPO/admin.html` adresini aç, quiz hazırla, Başlat'a bas.
+
+Yerelde denemek için: `python -m http.server 8123` ve `http://localhost:8123/admin.html`.
+Telefonlar yerel adresi açamaz; telefonla deneme için site yayında olmalı.
+
+## Nasıl çalışıyor
+
+- Oyunun durumu `admin.html` açık olan tarayıcıdadır. O sekme oyun boyunca açık kalmalı. Yenilenirse oyun kaldığı yerden sürer.
+- Mesajlar `js/net.js` içindeki iki açık MQTT aktarıcısından (EMQX ve HiveMQ) aynı anda geçer. Ücretsizdirler ama çalışma garantisi vermezler. Kendi aktarıcını kullanmak için `BROKERS` listesini değiştir.
+- Okul veya şirket ağı 8084 ve 8884 portlarını engelliyorsa telefon interneti (hotspot) kullan.
+- Sorular ve sonuçlar yalnızca o tarayıcıda saklanır. Tarayıcı verisi silinirse gider; quizleri JSON, sonuçları CSV olarak indir.
+
+## Sınırlar
+
+Mesajlar 6 haneli oda kodundan türetilen anahtarla şifrelenir. Bu, sınıf ve etkinlik için yeterlidir, ama oda kodunu bilen teknik biri sahte mesaj gönderebilir. Notlu sınav veya hassas bilgi için kullanma.

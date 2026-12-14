@@ -1,0 +1,332 @@
+import { $, esc, uid, fmt, icon, NAMES, toast } from './common.js';
+import * as db from './store.js';
+import { mountGame } from './host.js';
+
+const app = $('#app');
+let leave = null; // açık ekranı kapatan fonksiyon
+let routeNo = 0;
+
+const LIMITS = [10, 15, 20, 30, 45, 60, 90, 120];
+const POINTS = [[1000, 'Normal (1000)'], [2000, 'Çift puan (2000)'], [0, 'Puansız']];
+
+const newQuestion = (over = {}) =>
+  ({ id: uid(4), text: '', image: '', limit: 20, points: 1000, opts: ['', '', '', ''], correct: [], ...over });
+
+function sampleQuiz() {
+  const q = (text, opts, correct, extra) => newQuestion({ text, opts, correct: [correct], ...extra });
+  return {
+    id: uid(), title: 'Örnek: Tarım bilgisi', updated: Date.now(), questions: [
+      q('Bitkiler fotosentez için havadan hangi gazı alır?', ['Oksijen', 'Karbondioksit', 'Azot', 'Helyum'], 1),
+      q('Türkiye’de çay üretiminin merkezi hangi ildir?', ['Rize', 'Konya', 'Adana', 'Edirne'], 0),
+      q('Hangisi köklerindeki bakteriler sayesinde toprağa azot bağlar?', ['Buğday', 'Mısır', 'Nohut', 'Ayçiçeği'], 2),
+      q('Domates botanik olarak bir meyvedir.', ['Doğru', 'Yanlış'], 0, { limit: 10 }),
+    ],
+  };
+}
+
+function problems(quiz) {
+  const out = [];
+  if (!quiz.questions.length) out.push('En az bir soru ekle.');
+  quiz.questions.forEach((q, i) => {
+    if (!q.text.trim()) out.push(`${i + 1}. sorunun metni boş.`);
+    if (q.opts.some(o => !o.trim())) out.push(`${i + 1}. soruda boş şık var.`);
+    if (!q.correct.length) out.push(`${i + 1}. soruda doğru şık seçilmemiş.`);
+  });
+  return out;
+}
+
+const shell = (active, body) => `
+  <header class="bar">
+    <a class="logo" href="#/">AgroKahoot</a>
+    <nav>
+      <a href="#/" ${active === 'q' ? 'aria-current="page"' : ''}>Quizler</a>
+      <a href="#/sonuclar" ${active === 'r' ? 'aria-current="page"' : ''}>Sonuçlar</a>
+    </nav>
+  </header>
+  <main class="page">${body}</main>`;
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const fileName = s => s.trim().replace(/[\\/:*?"<>|]+/g, '-').slice(0, 60) || 'quiz';
+const when = t => new Date(t).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+
+// Tıklamalar data-act üzerinden dağıtılır.
+function actions(map) {
+  app.onclick = e => {
+    const el = e.target.closest('[data-act]');
+    if (el && map[el.dataset.act]) map[el.dataset.act](el, e);
+  };
+}
+
+/* ---------- quiz listesi ---------- */
+async function listPage() {
+  const live = await db.get('meta', 'live');
+  const quizzes = (await db.all('quizzes')).sort((a, b) => b.updated - a.updated);
+  return () => {
+    app.innerHTML = shell('q', `
+      ${live ? `<div class="notice"><span><b>${esc(live.title)}</b> oyunu yarım kaldı (${live.players.length} oyuncu).</span>
+        <span class="row"><a class="btn small" href="#/oyun">Devam et</a><button class="btn small ghost" data-act="drop">Kapat</button></span></div>` : ''}
+      <div class="head"><h1>Quizler</h1>
+        <div class="row"><label class="btn ghost">İçe aktar<input type="file" accept=".json,application/json" hidden id="imp"></label>
+        <button class="btn" data-act="new">Yeni quiz</button></div></div>
+      ${quizzes.length ? `<ul class="list">${quizzes.map(q => `
+        <li data-id="${q.id}">
+          <a class="grow" href="#/duzenle/${q.id}"><b>${esc(q.title || 'Adsız quiz')}</b><small>${q.questions.length} soru, ${when(q.updated)}</small></a>
+          <div class="row">
+            <button class="btn ghost small" data-act="copy">Kopyala</button>
+            <button class="btn ghost small" data-act="exp">Dışa aktar</button>
+            <button class="btn ghost small danger" data-act="del">Sil</button>
+            <button class="btn small" data-act="play">Başlat</button>
+          </div></li>`).join('')}</ul>`
+      : `<div class="empty"><p>Henüz quiz yok. Sıfırdan bir tane yaz ya da örnekle başla.</p><button class="btn ghost" data-act="sample">Örnek quiz ekle</button></div>`}
+      <p class="hint">Sorular ve sonuçlar bu tarayıcıda saklanır. Başka bilgisayara taşımak için dışa aktar.</p>`);
+
+    const quizOf = el => quizzes.find(q => q.id === el.closest('li').dataset.id);
+    const add = async (q, open) => {
+      await db.put('quizzes', q.id, q);
+      open ? location.hash = `#/duzenle/${q.id}` : route();
+    };
+    actions({
+      new: () => add({ id: uid(), title: '', updated: Date.now(), questions: [newQuestion()] }, true),
+      sample: () => add(sampleQuiz()),
+      copy: el => add({ ...structuredClone(quizOf(el)), id: uid(), title: quizOf(el).title + ' (kopya)', updated: Date.now() }),
+      exp: el => { const q = quizOf(el); download(fileName(q.title) + '.json', JSON.stringify(q, null, 2), 'application/json'); },
+      del: async el => {
+        const q = quizOf(el);
+        if (!confirm(`“${q.title || 'Adsız quiz'}” silinsin mi? Bu geri alınamaz.`)) return;
+        await db.del('quizzes', q.id);
+        route();
+      },
+      play: el => startGame(quizOf(el)),
+      drop: async () => { await db.del('meta', 'live'); route(); },
+    });
+    $('#imp').onchange = async e => {
+      try { await add(cleanImport(JSON.parse(await e.target.files[0].text()))); toast('Quiz eklendi.'); }
+      catch { toast('Bu dosya okunamadı. AgroKahoot’tan dışa aktarılmış bir .json seç.'); }
+    };
+  };
+}
+
+function cleanImport(d) {
+  if (!Array.isArray(d.questions)) throw new Error('questions yok');
+  return {
+    id: uid(), title: String(d.title || 'İçe aktarılan quiz'), updated: Date.now(),
+    questions: d.questions.map(q => {
+      const opts = q.opts.slice(0, 4).map(String);
+      if (opts.length < 2) throw new Error('şık eksik');
+      return newQuestion({
+        text: String(q.text || ''), opts,
+        image: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(q.image) ? q.image : '',
+        limit: LIMITS.includes(q.limit) ? q.limit : 20,
+        points: POINTS.some(p => p[0] === q.points) ? q.points : 1000,
+        correct: [...new Set(q.correct || [])].filter(c => Number.isInteger(c) && c >= 0 && c < opts.length),
+      });
+    }),
+  };
+}
+
+async function startGame(quiz) {
+  const p = problems(quiz);
+  if (p.length) { toast(p[0]); if (!location.hash.startsWith('#/duzenle')) location.hash = `#/duzenle/${quiz.id}`; return; }
+  if (await db.get('meta', 'live') && !confirm('Yarım kalan bir oyun var. Onu kapatıp yenisini başlatayım mı?')) return;
+  await db.del('meta', 'live');
+  await db.put('meta', 'liveQuiz', structuredClone(quiz));
+  location.hash = '#/oyun';
+}
+
+/* ---------- soru düzenleyici ---------- */
+async function editPage(id) {
+  const quiz = await db.get('quizzes', id);
+  if (!quiz) { location.hash = '#/'; return null; }
+  let cur = 0, timer;
+
+  const flush = () => { clearTimeout(timer); timer = null; quiz.updated = Date.now(); return db.put('quizzes', quiz.id, quiz); };
+  const changed = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => flush().catch(() => toast('Kaydedilemedi: tarayıcı depolama alanı dolu olabilir.')), 250);
+  };
+
+  return () => {
+    const rail = () => quiz.questions.map((q, i) => `
+      <button class="thumb ${i === cur ? 'on' : ''}" data-act="go" data-i="${i}">
+        <span class="num">${i + 1}</span><span class="t">${esc(q.text) || 'Boş soru'}</span>
+        ${problems({ questions: [q] }).length ? '<span class="warn" title="Eksik var">!</span>' : ''}</button>`).join('');
+
+    const editor = () => {
+      const q = quiz.questions[cur];
+      if (!q) return '<div class="empty"><p>Soldan soru ekle.</p></div>';
+      const tf = q.opts.length === 2;
+      return `
+        <label class="field"><span>${cur + 1}. soru</span>
+          <textarea data-f="text" rows="2" maxlength="200" placeholder="Soruyu yaz">${esc(q.text)}</textarea></label>
+        <div class="imgbox">${q.image ? `<img src="${q.image}" alt=""><button class="btn small ghost" data-act="noimg">Görseli kaldır</button>`
+          : '<label class="btn small ghost">Görsel ekle<input type="file" accept="image/*" hidden data-f="image"></label>'}</div>
+        <p class="lbl">Şıklar <small>Doğru olanı işaretle. Birden fazla doğru olabilir.</small></p>
+        <div class="opts edit">${q.opts.map((o, i) => `
+          <div class="opt c${i}">${icon(i)}
+            <input data-f="opt" data-i="${i}" value="${esc(o)}" maxlength="80" placeholder="${i + 1}. şık" aria-label="${NAMES[i]} şıkkı">
+            <label class="tick" title="Doğru cevap"><input type="checkbox" data-f="ok" data-i="${i}" ${q.correct.includes(i) ? 'checked' : ''} aria-label="${i + 1}. şık doğru"><span></span></label>
+          </div>`).join('')}</div>
+        <div class="row">
+          ${q.opts.length < 4 ? '<button class="btn small ghost" data-act="addopt">Şık ekle</button>' : ''}
+          ${q.opts.length > 2 ? '<button class="btn small ghost" data-act="rmopt">Son şıkkı sil</button>' : ''}
+          <button class="btn small ghost" data-act="tf">${tf ? 'Doğru / Yanlış yaz' : 'Doğru / Yanlış yap'}</button></div>
+        <div class="row settings">
+          <label class="field"><span>Süre</span><select data-f="limit">${LIMITS.map(s => `<option value="${s}" ${s === q.limit ? 'selected' : ''}>${s} saniye</option>`).join('')}</select></label>
+          <label class="field"><span>Puan</span><select data-f="points">${POINTS.map(([v, t]) => `<option value="${v}" ${v === q.points ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        </div>
+        <div class="row tools">
+          <button class="btn small ghost" data-act="up" ${cur ? '' : 'disabled'}>Yukarı taşı</button>
+          <button class="btn small ghost" data-act="down" ${cur < quiz.questions.length - 1 ? '' : 'disabled'}>Aşağı taşı</button>
+          <button class="btn small ghost" data-act="dup">Çoğalt</button>
+          <button class="btn small ghost danger" data-act="rm">Soruyu sil</button></div>`;
+    };
+    const drawRail = () => { $('#rail').innerHTML = rail(); };
+    const draw = () => { drawRail(); $('#ed').innerHTML = editor(); };
+
+    app.innerHTML = shell('q', `
+      <div class="head"><input class="title" id="title" value="${esc(quiz.title)}" maxlength="80" placeholder="Quiz adı" aria-label="Quiz adı">
+        <button class="btn" data-act="play">Başlat</button></div>
+      <div class="editor"><aside><div id="rail"></div><button class="btn small" data-act="add">Soru ekle</button></aside><section id="ed"></section></div>`);
+    draw();
+
+    const edit = fn => () => { fn(quiz.questions[cur]); changed(); draw(); };
+    const move = d => () => {
+      const [q] = quiz.questions.splice(cur, 1);
+      cur += d;
+      quiz.questions.splice(cur, 0, q);
+      changed(); draw();
+    };
+    actions({
+      go: el => { cur = +el.dataset.i; draw(); },
+      add: () => { cur = quiz.questions.push(newQuestion()) - 1; changed(); draw(); $('[data-f=text]').focus(); },
+      dup: edit(q => quiz.questions.splice(++cur, 0, { ...structuredClone(q), id: uid(4) })),
+      rm: () => {
+        const q = quiz.questions[cur];
+        if ((q.text || q.image) && !confirm('Bu soru silinsin mi?')) return;
+        quiz.questions.splice(cur, 1);
+        cur = Math.max(0, Math.min(cur, quiz.questions.length - 1));
+        changed(); draw();
+      },
+      up: move(-1), down: move(1),
+      addopt: edit(q => q.opts.push('')),
+      rmopt: edit(q => { q.opts.pop(); q.correct = q.correct.filter(c => c < q.opts.length); }),
+      tf: edit(q => { q.opts = ['Doğru', 'Yanlış']; q.correct = q.correct.filter(c => c < 2); }),
+      noimg: edit(q => { q.image = ''; }),
+      play: async () => { await flush(); startGame(quiz); },
+    });
+    app.oninput = e => {
+      if (e.target.id === 'title') { quiz.title = e.target.value; return changed(); }
+      const q = quiz.questions[cur], f = e.target.dataset.f, i = +e.target.dataset.i;
+      if (!f || f === 'image') return;
+      if (f === 'text') q.text = e.target.value;
+      if (f === 'opt') q.opts[i] = e.target.value;
+      if (f === 'ok') q.correct = e.target.checked ? [...q.correct, i].sort() : q.correct.filter(c => c !== i);
+      if (f === 'limit' || f === 'points') q[f] = +e.target.value;
+      changed(); drawRail();
+    };
+    app.onchange = async e => {
+      if (e.target.dataset.f !== 'image' || !e.target.files[0]) return;
+      const q = quiz.questions[cur];
+      try { q.image = await shrink(e.target.files[0]); changed(); draw(); }
+      catch { toast('Bu görsel açılamadı. JPG veya PNG dene.'); }
+    };
+    return () => { if (timer) flush(); };
+  };
+}
+
+async function shrink(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k));
+  c.height = Math.max(1, Math.round(bmp.height * k));
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+
+/* ---------- sonuçlar ---------- */
+async function resultsPage() {
+  const rs = (await db.all('results')).sort((a, b) => b.at - a.at);
+  return () => {
+    app.innerHTML = shell('r', `<div class="head"><h1>Sonuçlar</h1></div>
+      ${rs.length ? `<ul class="list">${rs.map(r => `<li><a class="grow" href="#/sonuc/${r.id}"><b>${esc(r.title)}</b>
+        <small>${when(r.at)}, ${r.players.length} oyuncu, ${r.questions.length} soru oynandı</small></a></li>`).join('')}</ul>`
+      : '<div class="empty"><p>Oynanan her oyunun cevapları burada birikir.</p></div>'}`);
+    actions({});
+  };
+}
+
+async function resultPage(id) {
+  const r = await db.get('results', id);
+  if (!r) { location.hash = '#/sonuclar'; return null; }
+  return () => {
+    const right = p => p.answers.filter(a => a?.ok).length;
+    app.innerHTML = shell('r', `
+      <div class="head"><div><h1>${esc(r.title)}</h1><p class="hint">${when(r.at)}</p></div>
+        <div class="row"><button class="btn ghost danger" data-act="del">Sil</button><button class="btn" data-act="csv">Excel için indir (CSV)</button></div></div>
+      <div class="scroll"><table><thead><tr><th>#</th><th>Oyuncu</th><th>Puan</th><th>Doğru</th>${r.questions.map((q, i) => `<th title="${esc(q.text)}">S${i + 1}</th>`).join('')}</tr></thead>
+      <tbody>${r.players.map((p, i) => `<tr><td>${i + 1}</td><th scope="row">${esc(p.name)}</th><td>${fmt(p.total)}</td><td>${right(p)}/${r.questions.length}</td>
+        ${r.questions.map((q, j) => { const a = p.answers[j]; return `<td class="${a ? (a.ok ? 'good' : 'bad') : 'none'}" title="${a ? esc(q.opts[a.c]) : 'Cevap yok'}">${a ? (a.ok ? '✓' : '✗') : '–'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+      <h2>Sorular</h2>
+      <ol class="qsum">${r.questions.map((q, j) => {
+        const n = q.opts.map((_, c) => r.players.filter(p => p.answers[j]?.c === c).length);
+        return `<li><b>${esc(q.text)}</b><ul>${q.opts.map((o, c) => `<li class="${q.correct.includes(c) ? 'good' : ''}"><span>${esc(o)}${q.correct.includes(c) ? ' ✓' : ''}</span>
+          <span class="meter"><i style="width:${r.players.length ? n[c] / r.players.length * 100 : 0}%"></i></span><span>${n[c]}</span></li>`).join('')}</ul></li>`;
+      }).join('')}</ol>`);
+    actions({
+      csv: () => download(`${fileName(r.title)} sonuçlar.csv`, toCsv(r), 'text/csv;charset=utf-8'),
+      del: async () => {
+        if (!confirm('Bu oyunun sonuçları silinsin mi? Bu geri alınamaz.')) return;
+        await db.del('results', r.id);
+        location.hash = '#/sonuclar';
+      },
+    });
+  };
+}
+
+function toCsv(r) {
+  const cell = v => {
+    let s = String(v ?? '');
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; // Excel formül enjeksiyonuna karşı
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  const rows = [['Sıra', 'Oyuncu', 'Puan', 'Doğru', ...r.questions.flatMap((q, i) => [`${i + 1}. ${q.text}`, `S${i + 1} sonuç`, `S${i + 1} süre (sn)`])]];
+  r.players.forEach((p, i) => rows.push([i + 1, p.name, p.total, p.answers.filter(a => a?.ok).length,
+    ...r.questions.flatMap((q, j) => {
+      const a = p.answers[j];
+      return a ? [q.opts[a.c], a.ok ? 'Doğru' : 'Yanlış', (a.e / 1000).toFixed(1).replace('.', ',')] : ['', 'Cevap yok', ''];
+    })]));
+  return '﻿' + rows.map(x => x.map(cell).join(';')).join('\r\n');
+}
+
+/* ---------- yönlendirme ---------- */
+async function route() {
+  const no = ++routeNo;
+  const [, page = '', id] = location.hash.split('/');
+  const view = await ({ duzenle: editPage, sonuclar: resultsPage, sonuc: resultPage, oyun: gamePage }[page] || listPage)(id);
+  if (no !== routeNo || !view) return; // bu arada başka sayfaya geçildi
+  leave?.();
+  app.onclick = app.oninput = app.onchange = null;
+  document.body.classList.toggle('stage', page === 'oyun');
+  scrollTo(0, 0);
+  leave = view() || null;
+}
+
+async function gamePage() {
+  const quiz = await db.get('meta', 'liveQuiz');
+  const live = await db.get('meta', 'live');
+  if (!quiz) { location.hash = '#/'; return null; }
+  return () => mountGame(app, quiz, live);
+}
+
+addEventListener('hashchange', route);
+route();

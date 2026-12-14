@@ -1,0 +1,169 @@
+import { $, esc, uid, fmt, clamp, icon, NAMES } from './common.js';
+import { openRoom, sha } from './net.js';
+
+const app = $('#app');
+let code = (new URLSearchParams(location.search).get('oda') || '').replace(/\D/g, '').slice(0, 6);
+let room = null, pid, pub, st = null, stAt = 0, openedAt = 0, online = 0;
+let wanted = '';        // gönderilen isim (sunucu onaylayana kadar tekrarlanır)
+let pick = null;        // { q, c, e }
+let clock = null;       // { q, end, limit }
+let drawn = '', lastTry = 0, lastPing = 0;
+
+function remember(key, make) {
+  try {
+    let v = localStorage.getItem(key);
+    if (!v && make) localStorage.setItem(key, v = make());
+    return v;
+  } catch { return make?.(); } // gizli sekmede depolama kapalı olabilir
+}
+
+function screen(key, html, after) {
+  if (drawn === key) return;
+  drawn = key;
+  app.innerHTML = html;
+  after?.();
+}
+
+const panel = (title, text = '', extra = '') =>
+  `<main class="center-page"><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${extra}</main>`;
+
+function codeScreen(error = '') {
+  screen('code' + error, `<main class="center-page"><p class="logo">AgroKahoot</p>
+    <form id="f" class="join"><label for="c">Oda kodu</label>
+      <input id="c" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456" value="${esc(code)}">
+      ${error ? `<p class="err" role="alert">${error}</p>` : ''}
+      <button class="btn big">Devam</button></form>
+    <a class="quiet" href="admin.html">Quiz hazırla</a></main>`, () => {
+    $('#f').onsubmit = e => {
+      e.preventDefault();
+      const v = $('#c').value.replace(/\D/g, '');
+      if (v.length !== 6) return codeScreen('Kod 6 rakamdan oluşur.');
+      code = v;
+      history.replaceState(null, '', `?oda=${code}`);
+      enter();
+    };
+  });
+}
+
+function leaveRoom(error) {
+  room?.close();
+  room = null;
+  st = null;
+  codeScreen(error);
+}
+
+async function enter() {
+  screen('wait', panel('Odaya bağlanılıyor…'));
+  openedAt = Date.now();
+  stAt = online = 0;
+  wanted = '';
+  pick = clock = null;
+  try {
+    pid = remember('ak.pid.' + code, () => uid(16));
+    pub = (await sha(pid)).slice(0, 10);
+    room = await openRoom(code, 'player', onState, n => {
+      if (n > online) room?.send({ t: 'hi', pid });
+      online = n;
+    });
+  } catch {
+    leaveRoom('Bağlantı kurulamadı. Sayfayı https ile aç ve tekrar dene.');
+  }
+  navigator.wakeLock?.request('screen').catch(() => {});
+}
+
+function onState(s) {
+  if (!room || (st && s.n <= st.n)) return; // iki aktarıcıdan gelen eski kopya
+  st = s;
+  stAt = Date.now();
+  if (s.phase === 'question' && clock?.q !== s.q) clock = { q: s.q, end: Date.now() + s.left, limit: s.limit };
+  if (s.phase === 'lobby') pick = clock = null;
+  render();
+}
+
+function nameScreen() {
+  if (st.full) return screen('full', panel('Oda dolu', 'Sunucudan yer açmasını iste.'));
+  if (st.phase === 'final') return screen('over', panel('Bu oyun bitti', 'Yeni oyunun QR kodunu okut.'));
+  screen('name', `<main class="center-page"><h1>${esc(st.title)}</h1>
+    <form id="f" class="join"><label for="nm">Kullanıcı adın</label>
+      <input id="nm" maxlength="20" autocomplete="nickname" enterkeyhint="go" value="${esc(remember('ak.name') || '')}">
+      <button class="btn big">Katıl</button></form></main>`, () => {
+    $('#nm').focus();
+    $('#f').onsubmit = e => {
+      e.preventDefault();
+      const v = $('#nm').value.replace(/\s+/g, ' ').trim();
+      if (!v) return $('#nm').focus();
+      try { localStorage.setItem('ak.name', v); } catch {}
+      wanted = v;
+      $('#f button').disabled = true;
+      $('#f button').textContent = 'Katılıyorsun…';
+      lastTry = 0;
+      tick();
+    };
+  });
+}
+
+function render() {
+  const s = st, me = s.players[pub];
+  if (s.kicked.includes(pub)) return screen('kicked', panel('Oyundan çıkarıldın', 'Sunucu seni odadan çıkardı.'));
+  if (!me) return nameScreen();
+  const res = s.res?.[pub];
+  const foot = `<footer class="me"><span>${esc(me)}</span>${res ? `<b>${fmt(res[2])}</b>` : ''}</footer>`;
+  const head = `<p class="step">Soru ${s.q + 1} / ${s.total}</p>`;
+
+  if (s.phase === 'lobby') return screen('lobby' + me, panel('İçeridesin!', 'Adını büyük ekranda görüyor musun? Oyun birazdan başlıyor.') + foot);
+  if (s.phase === 'ready') return screen('ready' + s.q, `<main class="center-page">${head}<h1>${esc(s.text)}</h1><p>Hazır ol, şıklar geliyor</p></main>${foot}`);
+  if (s.phase === 'question') {
+    const sent = s.ans.includes(pub);
+    if (sent || pick?.q === s.q) {
+      return screen(`sent${s.q}${sent}`, panel(sent ? 'Cevabın alındı' : 'Gönderiliyor…',
+        'Süre bitince sonucu göreceksin.', pick?.q === s.q ? `<div class="picked c${pick.c}">${icon(pick.c)}<span>${esc(s.opts[pick.c])}</span></div>` : '') + foot);
+    }
+    return screen('q' + s.q, `<main class="answer"><div class="ptime"><i id="pt"></i></div><h1>${esc(s.text)}</h1>
+      <div class="pads n${s.opts.length}">${s.opts.map((o, i) =>
+        `<button class="c${i}" data-c="${i}" aria-label="${NAMES[i]}: ${esc(o)}">${icon(i)}<span>${esc(o)}</span></button>`).join('')}</div></main>${foot}`, () => {
+      app.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
+        if (pick?.q === st.q || st.phase !== 'question') return;
+        pick = { q: st.q, c: +b.dataset.c, e: clamp(clock.limit - (clock.end - Date.now()), 0, clock.limit) };
+        navigator.vibrate?.(30);
+        lastTry = 0;
+        tick();
+        render();
+      });
+    });
+  }
+  const [ok, pts, total, rank] = res || [-1, 0, 0, 0];
+  if (s.phase === 'final') {
+    return screen('final', `<main class="center-page ${rank <= 3 ? 'win' : ''}"><p class="step">Oyun bitti</p><p class="rank">${rank}.</p><h1>${rank === 1 ? 'Birinci oldun!' : rank <= 3 ? 'Kürsüdesin!' : 'Eline sağlık'}</h1><p>${fmt(total)} puan</p></main>${foot}`);
+  }
+  const right = s.correct.map(c => esc(s.opts[c])).join(', ');
+  screen(`res${s.q}`, `<main class="center-page ${ok === 1 ? 'good' : ok === 0 ? 'bad' : ''}">${head}
+    <h1>${ok === 1 ? 'Doğru!' : ok === 0 ? 'Yanlış' : 'Cevap vermedin'}</h1>
+    ${ok === 1 ? `<p class="pts">+${fmt(pts)}</p>` : `<p>Doğru cevap: <b>${right}</b></p>`}
+    <p>${rank}. sıradasın</p></main>${foot}`);
+}
+
+function tick() {
+  if (!room) return;
+  const now = Date.now();
+  if (!st) {
+    if (now - openedAt > 12000) {
+      return leaveRoom(online ? 'Bu kodla açık bir oda bulunamadı. Kodu kontrol et.' : 'İnternete bağlanılamadı. Wi-Fi yerine mobil veriyi dene.');
+    }
+  }
+  if (now - lastPing > (st ? 8000 : 1500)) { lastPing = now; room.send({ t: 'hi', pid }); }
+  if (now - lastTry > 1000 && st) {
+    if (wanted && !st.players[pub]) { lastTry = now; room.send({ t: 'join', pid, name: wanted }); }
+    else if (pick && st.phase === 'question' && pick.q === st.q && !st.ans.includes(pub)) { lastTry = now; room.send({ t: 'a', pid, ...pick }); }
+  }
+  const bar = $('#pt');
+  if (bar && clock) bar.style.transform = `scaleX(${clamp((clock.end - now) / clock.limit, 0, 1)})`;
+  document.body.classList.toggle('lost', !!st && st.phase !== 'final' && now - stAt > 9000);
+}
+
+setInterval(tick, 200);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !room) return;
+  lastPing = 0;
+  navigator.wakeLock?.request('screen').catch(() => {});
+});
+code.length === 6 ? enter() : codeScreen();

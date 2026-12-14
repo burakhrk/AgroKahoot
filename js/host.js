@@ -1,0 +1,285 @@
+// Sunucu (projeksiyon) ekranı. Oyunun tek doğru kaynağı burasıdır: telefonlar yalnızca
+// yayınlanan durumu çizer, puanı ve sıralamayı bu dosya hesaplar.
+import { $, esc, uid, fmt, clamp, icon, toast } from './common.js';
+import { openRoom, sha } from './net.js';
+import * as db from './store.js';
+import qrcode from '../vendor/qrcode.js';
+
+const READY_MS = 5000;    // soruyu okuma süresi
+const GRACE_MS = 800;     // son anda basılan cevabın yolda geçen süresi
+const BEAT_MS = 2500;     // durum tekrar yayını (kaçan mesajları telafi eder)
+const AWAY_MS = 25000;    // bu kadar ses çıkmayan oyuncu "herkes cevapladı" hesabına katılmaz
+const MAX_PLAYERS = 200;
+
+export function mountGame(root, quiz, saved) {
+  const g = saved || {
+    id: uid(), code: String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000),
+    title: quiz.title || 'Adsız quiz', at: Date.now(),
+    phase: 'lobby', qi: 0, since: Date.now(), players: [], kicked: [],
+  };
+  const seen = new Map(g.players.map(p => [p.pid, Date.now()]));
+  const pubs = new Map(); // pid -> herkese açık kısa kimlik
+  let room = null, dead = false, online = 0, lastN = 0, lastSent = 0, pending = null;
+
+  const joinUrl = new URL(`./?oda=${g.code}`, location.href).href;
+  const shortUrl = new URL('./', location.href).href.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const isLocal = /^(localhost|127\.|\[::1\])/.test(location.host);
+
+  const Q = () => quiz.questions[g.qi];
+  const total = p => p.answers.reduce((s, a) => s + (a?.p || 0), 0);
+  const ranked = () => [...g.players].sort((a, b) => total(b) - total(a));
+  const answered = () => g.players.filter(p => p.answers[g.qi]);
+  const scored = () => ['reveal', 'board', 'final'].includes(g.phase);
+  const left = () => {
+    const len = g.phase === 'ready' ? READY_MS : g.phase === 'question' ? Q().limit * 1000 : 0;
+    return Math.max(0, g.since + len - Date.now());
+  };
+  const save = () => db.put('meta', 'live', g).catch(() => toast('Oyun kaydedilemedi: tarayıcı depolaması dolu olabilir.'));
+
+  function snapshot() {
+    const q = Q();
+    lastN = Math.max(lastN + 1, Date.now());
+    const s = {
+      n: lastN, phase: g.phase, title: g.title, q: g.qi, total: quiz.questions.length,
+      players: Object.fromEntries(g.players.map(p => [pubs.get(p.pid), p.name])),
+      kicked: g.kicked.map(k => pubs.get(k)), full: g.players.length >= MAX_PLAYERS,
+    };
+    if (g.phase !== 'lobby') Object.assign(s, { text: q.text, count: q.opts.length, limit: q.limit * 1000, left: left() });
+    if (g.phase === 'question' || scored()) {
+      s.opts = q.opts;
+      s.ans = answered().map(p => pubs.get(p.pid));
+    }
+    if (scored()) { // doğru cevap ancak süre bittikten sonra yayınlanır
+      s.correct = q.correct;
+      s.res = {};
+      let rank = 0, prev = null;
+      ranked().forEach((p, i) => {
+        const a = p.answers[g.qi], t = total(p);
+        if (t !== prev) { rank = i + 1; prev = t; }
+        s.res[pubs.get(p.pid)] = [a ? (a.ok ? 1 : 0) : -1, a?.p || 0, t, rank];
+      });
+    }
+    return s;
+  }
+
+  function publish(now) {
+    if (dead || !room) return;
+    if (!now && Date.now() - lastSent < 250) {
+      pending ??= setTimeout(() => { pending = null; publish(true); }, 250);
+      return;
+    }
+    clearTimeout(pending);
+    pending = null;
+    lastSent = Date.now();
+    room.send(snapshot());
+  }
+
+  async function receive(m) {
+    if (dead || !m || typeof m.pid !== 'string' || m.pid.length > 64) return;
+    if (!pubs.has(m.pid)) pubs.set(m.pid, (await sha(m.pid)).slice(0, 10));
+    const p = g.players.find(x => x.pid === m.pid);
+    if (p) seen.set(m.pid, Date.now());
+
+    if (m.t === 'hi') return publish();
+    if (m.t === 'join') {
+      if (p || g.kicked.includes(m.pid) || g.phase === 'final' || g.players.length >= MAX_PLAYERS) return publish();
+      const base = String(m.name || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+      if (!base) return;
+      let name = base, k = 2;
+      const taken = new Set(g.players.map(x => x.name.toLocaleLowerCase('tr')));
+      while (taken.has(name.toLocaleLowerCase('tr'))) name = `${base} ${k++}`;
+      const np = { pid: m.pid, name, answers: [] };
+      g.players.push(np);
+      seen.set(m.pid, Date.now());
+      if (g.phase === 'lobby') addChip(np);
+      updateCounts();
+      save();
+      return publish();
+    }
+    if (m.t === 'a' && p && g.phase === 'question' && m.q === g.qi && !p.answers[g.qi]) {
+      const q = Q();
+      if (!Number.isInteger(m.c) || m.c < 0 || m.c >= q.opts.length) return;
+      // Ağ gecikmesi cezaya dönüşmesin diye telefonun ölçtüğü süre esas alınır, ama en fazla 2 sn fark kabul edilir.
+      const mine = Date.now() - g.since;
+      const e = Math.round(clamp(Number(m.e) || 0, Math.max(0, mine - 2000), Math.min(mine, q.limit * 1000)));
+      const ok = q.correct.includes(m.c);
+      p.answers[g.qi] = { c: m.c, e, ok, p: ok ? Math.round(q.points * (1 - e / (q.limit * 1000) / 2)) : 0 };
+      save();
+      updateCounts();
+      const active = g.players.filter(x => Date.now() - seen.get(x.pid) < AWAY_MS);
+      if (active.every(x => x.answers[g.qi])) return setPhase('reveal');
+      publish();
+    }
+  }
+
+  function setPhase(phase) {
+    g.phase = phase;
+    g.since = Date.now();
+    if (phase === 'reveal') saveResults();
+    if (phase === 'final') db.del('meta', 'live'); else save();
+    draw();
+    publish(true);
+  }
+
+  function saveResults() {
+    const n = g.qi + 1;
+    db.put('results', g.id, {
+      id: g.id, at: g.at, title: g.title,
+      questions: quiz.questions.slice(0, n).map(({ text, opts, correct, points, limit }) => ({ text, opts, correct, points, limit })),
+      players: ranked().map(p => ({ name: p.name, total: total(p), answers: Array.from({ length: n }, (_, i) => p.answers[i] || null) })),
+    }).catch(() => toast('Sonuçlar kaydedilemedi: tarayıcı depolaması dolu olabilir.'));
+  }
+
+  function next() {
+    const last = g.qi === quiz.questions.length - 1;
+    if (g.phase === 'lobby') { if (g.players.length) setPhase('ready'); }
+    else if (g.phase === 'ready') setPhase('question');
+    else if (g.phase === 'question') setPhase('reveal');
+    else if (g.phase === 'reveal') setPhase(last ? 'final' : 'board');
+    else if (g.phase === 'board') { g.qi++; setPhase('ready'); }
+  }
+
+  /* ---------- çizim ---------- */
+  const top = (btn = '') => `<header class="top">
+      <span>${g.qi + 1} / ${quiz.questions.length}</span>
+      <span class="joincode">${esc(shortUrl)} <b>${g.code}</b></span>
+      <span class="row"><span class="net" id="net"></span><button class="btn small ghost" data-act="full">Tam ekran</button>${btn}</span></header>`;
+
+  const chip = p => `<button class="chip" data-act="kick" data-pid="${esc(p.pid)}" title="Oyundan çıkar">${esc(p.name)}</button>`;
+  function addChip(p) { $('#chips', root)?.insertAdjacentHTML('beforeend', chip(p)); }
+
+  function updateCounts() {
+    const c = $('#count', root);
+    if (c) c.textContent = g.phase === 'lobby' ? `${g.players.length} oyuncu` : `${answered().length} / ${g.players.length}`;
+    const s = $('#start', root);
+    if (s) s.disabled = !g.players.length;
+    const w = $('#wait', root);
+    if (w) w.hidden = g.players.length > 0;
+  }
+  function updateNet() {
+    const n = $('#net', root);
+    if (!n) return;
+    n.textContent = online ? 'Bağlı' : 'Bağlanıyor…';
+    n.classList.toggle('off', !online);
+  }
+
+  const views = {
+    lobby() {
+      const qr = qrcode(0, 'M');
+      qr.addData(joinUrl);
+      qr.make();
+      return `<div class="lobby">
+        <section class="joinbox">
+          <div class="qr">${qr.createSvgTag({ scalable: true, margin: 2 })}</div>
+          <p>Telefonunla okut ya da <b>${esc(shortUrl)}</b> adresine gir</p>
+          <p class="code" aria-label="Oda kodu">${g.code.slice(0, 3)} ${g.code.slice(3)}</p>
+        </section>
+        <section class="who">
+          <div class="row spread"><span class="net" id="net"></span><span class="row"><button class="btn small ghost" data-act="full">Tam ekran</button><button class="btn small ghost" data-act="quit">Çık</button></span></div>
+          <h1>${esc(g.title)}</h1>
+          ${isLocal ? '<p class="localwarn">Şu an yalnızca bu bilgisayarda açık. Telefonlar QR’ı açabilsin diye siteyi yayınla.</p>' : ''}
+          <div id="chips">${g.players.map(chip).join('')}</div>
+          <p id="wait">Oyuncular bekleniyor…</p>
+          <div class="row spread foot"><b id="count"></b><button class="btn big" id="start" data-act="next">Oyunu başlat</button></div>
+        </section></div>`;
+    },
+    ready: () => `${top()}<div class="ready"><h1>${esc(Q().text)}</h1>
+      <p>${Q().points === 2000 ? 'Çift puan!' : Q().points === 0 ? 'Bu soru puansız' : 'Hazır ol'}</p>
+      <div class="timebar"><i style="animation-duration:${READY_MS}ms;animation-delay:${left() - READY_MS}ms"></i></div></div>`,
+    question: () => `${top('<button class="btn small" data-act="next">Süreyi bitir</button>')}
+      <h1 class="qtext">${esc(Q().text)}</h1>
+      <div class="mid"><div class="clock" id="clock"></div>
+        ${Q().image ? `<img class="qimg" src="${Q().image}" alt="">` : '<span></span>'}
+        <div class="answers"><b id="count"></b><span>cevap</span></div></div>
+      <div class="opts">${Q().opts.map((o, i) => `<div class="opt c${i}">${icon(i)}<span>${esc(o)}</span></div>`).join('')}</div>`,
+    reveal() {
+      const q = Q(), n = q.opts.map((_, i) => g.players.filter(p => p.answers[g.qi]?.c === i).length), max = Math.max(1, ...n);
+      return `${top(`<button class="btn small" data-act="next">${g.qi === quiz.questions.length - 1 ? 'Sonuçları göster' : 'Sıralama'}</button>`)}
+        <h1 class="qtext">${esc(q.text)}</h1>
+        <div class="bars">${n.map((v, i) => `<div class="col ${q.correct.includes(i) ? '' : 'dim'}"><b>${v}</b><i class="c${i}" style="height:${v / max * 100}%"></i></div>`).join('')}</div>
+        <div class="opts">${q.opts.map((o, i) => `<div class="opt c${i} ${q.correct.includes(i) ? 'right' : 'dim'}">${icon(i)}<span>${esc(o)}</span>${q.correct.includes(i) ? '<b class="mark">✓ Doğru</b>' : ''}</div>`).join('')}</div>`;
+    },
+    board: () => `${top('<button class="btn small" data-act="next">Sonraki soru</button>')}
+      <div class="board"><h1>Sıralama</h1><ol>${ranked().slice(0, 5).map(p => {
+        const a = p.answers[g.qi];
+        return `<li><span class="grow">${esc(p.name)}</span><small>${a?.p ? '+' + fmt(a.p) : ''}</small><b>${fmt(total(p))}</b></li>`;
+      }).join('')}</ol></div>`,
+    final() {
+      const r = ranked(), pod = [1, 0, 2].filter(i => r[i]);
+      return `<div class="final"><h1>${esc(g.title)}</h1>
+        <div class="podium">${pod.map(i => `<div class="p${i + 1}"><span class="name">${esc(r[i].name)}</span><span>${fmt(total(r[i]))}</span><i>${i + 1}</i></div>`).join('')}</div>
+        ${r.length > 3 ? `<ol class="rest" start="4">${r.slice(3).map((p, i) => `<li>${i + 4}. ${esc(p.name)} <b>${fmt(total(p))}</b></li>`).join('')}</ol>` : ''}
+        <div class="row center"><a class="btn ghost" href="#/">Quizlere dön</a><a class="btn" href="#/sonuc/${g.id}">Tüm cevapları gör</a></div></div>`;
+    },
+  };
+
+  function draw() {
+    root.innerHTML = `<div class="show">${views[g.phase]()}</div>`;
+    updateCounts();
+    updateNet();
+    tick();
+    if (g.phase !== 'question') $('[data-act=next]', root)?.focus({ preventScroll: true });
+  }
+
+  function tick() {
+    if (g.phase === 'ready' && !left()) return setPhase('question');
+    if (g.phase === 'question') {
+      const c = $('#clock', root), ms = left();
+      if (c) {
+        c.textContent = Math.ceil(ms / 1000);
+        c.style.setProperty('--k', ms / (Q().limit * 1000));
+        c.classList.toggle('low', ms < 5000);
+      }
+      if (!ms && Date.now() - g.since > Q().limit * 1000 + GRACE_MS) return setPhase('reveal');
+    }
+    if (Date.now() - lastSent > BEAT_MS) publish(true);
+  }
+
+  root.onclick = e => {
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.dataset.act;
+    if (act === 'next') next();
+    if (act === 'full') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+    if (act === 'quit') {
+      if (g.players.length && !confirm('Oyun kapatılsın mı? Katılanlar odadan düşer.')) return;
+      dead = true;
+      db.del('meta', 'live').then(() => { location.hash = '#/'; });
+    }
+    if (act === 'kick') {
+      const p = g.players.find(x => x.pid === el.dataset.pid);
+      if (!p || !confirm(`${p.name} oyundan çıkarılsın mı?`)) return;
+      g.players = g.players.filter(x => x !== p);
+      g.kicked.push(p.pid);
+      el.remove();
+      updateCounts();
+      save();
+      publish(true);
+    }
+  };
+
+  const timer = setInterval(tick, 100);
+  draw();
+  if (!saved) save();
+  (async () => {
+    for (const pid of [...g.players.map(p => p.pid), ...g.kicked]) pubs.set(pid, (await sha(pid)).slice(0, 10));
+    const r = await openRoom(g.code, 'host', receive, n => {
+      const was = online;
+      online = n;
+      updateNet();
+      if (n > was) setTimeout(() => publish(true), 50);
+    });
+    if (dead) return r.close();
+    room = r;
+    publish(true);
+  })().catch(() => toast('Bağlantı kurulamadı. Site https üzerinden açılmalı.'));
+
+  return () => {
+    dead = true;
+    clearInterval(timer);
+    clearTimeout(pending);
+    room?.close();
+    root.onclick = null;
+    if (document.fullscreenElement) document.exitFullscreen();
+  };
+}
