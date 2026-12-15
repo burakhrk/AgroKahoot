@@ -36,7 +36,7 @@ const panel = (title, text = '', extra = '') =>
   `<main class="center-page"><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${extra}</main>`;
 
 function codeScreen(error = '') {
-  screen('code' + error, `<main class="center-page"><div class="trio">${avatar(randomAvatar())}${avatar(randomAvatar())}${avatar(randomAvatar())}</div><p class="logo">AgroKahoot</p>
+  screen('code' + error, `<main class="center-page"><div class="trio">${avatar(randomAvatar())}${avatar(randomAvatar())}${avatar(randomAvatar())}</div><span class="badge"><img class="brand" src="img/agromey.png" alt="Agromey" width="200" height="60"></span><p class="logo">AgroKahoot</p>
     <form id="f" class="join"><label for="c">Oda kodu</label>
       <input id="c" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456" value="${esc(code)}">
       ${error ? `<p class="err" role="alert">${error}</p>` : ''}

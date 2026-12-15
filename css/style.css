@@ -118,6 +118,13 @@ body.stage,body.player{background:var(--soil);color:#fff}
 .staged~.rest,.staged~.row{animation:fade .5s 5.2s both}
 .run{background:var(--sun);color:#231a00;font-weight:800;border-radius:10px;padding:.35rem .9rem}
 @media (max-height:860px){.show .board{gap:.8rem}.board ol{gap:.45rem}.board li{padding:.3rem 1.2rem;font-size:1.35rem}.board .say h1{font-size:2.4rem}.say p{font-size:1.2rem}.board .disc{width:2.9rem;height:2.9rem}.board .disc .av{width:2.1rem}}
+/* Agromey logosu: kırmızısı koyu zeminde seçilmediği için hep beyaz zemin üstünde */
+.brand{display:block;height:auto;width:var(--logo,11rem);max-width:100%}
+.badge{display:inline-flex;background:#fff;border-radius:12px;padding:.45rem .8rem}
+.joinbox .brand{--logo:min(15rem,60%)}
+.bar .logo{display:flex;align-items:center;gap:.7rem}.bar .badge{padding:.25rem .5rem;border-radius:8px}.bar .brand{--logo:5.5rem}
+.player .badge .brand{--logo:9rem}.final .badge .brand{--logo:10rem}
+@media (orientation:landscape) and (max-height:520px){.player .badge{display:none}}
 /* telefon: soru ekranı her boyutta tek ekrana sığar */
 .player{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .player #app{min-height:100vh;min-height:100dvh;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}

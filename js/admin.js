@@ -36,7 +36,7 @@ function problems(quiz) {
 
 const shell = (active, body) => `
   <header class="bar">
-    <a class="logo" href="#/">AgroKahoot</a>
+    <a class="logo" href="#/"><span class="badge"><img class="brand" src="img/agromey.png" alt="Agromey" width="200" height="60"></span>AgroKahoot</a>
     <nav>
       <a href="#/" ${active === 'q' ? 'aria-current="page"' : ''}>Quizler</a>
       <a href="#/sonuclar" ${active === 'r' ? 'aria-current="page"' : ''}>Sonuçlar</a>

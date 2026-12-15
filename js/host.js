@@ -197,6 +197,7 @@ export function mountGame(root, quiz, saved) {
       qr.make();
       return `<div class="lobby">
         <section class="joinbox">
+          <img class="brand" src="img/agromey.png" alt="Agromey" width="200" height="60">
           <div class="qr">${qr.createSvgTag({ scalable: true, margin: 2 })}</div>
           <p>Telefonunla okut ya da <b>${esc(shortUrl)}</b> adresine gir</p>
           <p class="code" aria-label="Oda kodu">${g.code.slice(0, 3)} ${g.code.slice(3)}</p>
@@ -240,7 +241,7 @@ export function mountGame(root, quiz, saved) {
       })()}</div>`,
     final() {
       const r = standings(), pod = [1, 0, 2].filter(i => r[i]);
-      return `<div class="final"><h1>${esc(g.title)}</h1>
+      return `<div class="final"><span class="badge"><img class="brand" src="img/agromey.png" alt="Agromey" width="200" height="60"></span><h1>${esc(g.title)}</h1>
         <div class="podium${still() ? '' : ' staged'}">${pod.map(i => `<div class="p${i + 1}"><span class="name">${esc(r[i].p.name)}</span><span>${fmt(r[i].total)} puan</span><small>${detail(r[i])}</small>${avatar(r[i].p.av, 'good')}<i>${r[i].rank}</i></div>`).join('')}</div>
         ${r.length > 3 ? `<ol class="rest" start="4">${r.slice(3).map(s => `<li>${s.rank}. ${avatar(s.p.av)} ${esc(s.p.name)} <b>${fmt(s.total)}</b> <small>${detail(s)}</small></li>`).join('')}</ol>` : ''}
         <div class="row center"><a class="btn ghost" href="#/">Quizlere dön</a><a class="btn" href="#/sonuc/${g.id}">Tüm cevapları gör</a></div></div>`;
