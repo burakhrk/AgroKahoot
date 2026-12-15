@@ -132,6 +132,7 @@ export async function sync() {
 /* ---------- uygulamanın kullandığı arayüz (eskisiyle aynı) ---------- */
 export const get = local.get;
 export const all = local.all;
+export const keys = local.keys;
 export async function put(s, k, v) {
   await local.put(s, k, v);
   if (SHARED.includes(s)) await queue(s, k, v);

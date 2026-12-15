@@ -66,12 +66,12 @@ function actions(map) {
 
 /* ---------- quiz listesi ---------- */
 async function listPage() {
-  const live = await db.get('meta', 'live');
+  const live = await liveGames();
   const quizzes = (await db.all('quizzes')).sort((a, b) => b.updated - a.updated);
   return () => {
     app.innerHTML = shell('q', `
-      ${live ? `<div class="notice"><span><b>${esc(live.title)}</b> oyunu yarım kaldı (${live.players.length} oyuncu).</span>
-        <span class="row"><a class="btn small" href="#/oyun">Devam et</a><button class="btn small ghost" data-act="drop">Kapat</button></span></div>` : ''}
+      ${live.map(({ g, busy }) => `<div class="notice" data-game="${esc(g.id)}"><span><b>${esc(g.title)}</b> ${busy ? 'başka bir sekmede sürüyor' : 'oyunu yarım kaldı'} (oda ${esc(g.code)}, ${g.players.length} oyuncu).</span>
+        ${busy ? '' : `<span class="row"><a class="btn small" href="#/oyun/${esc(g.id)}">Devam et</a><button class="btn small ghost" data-act="drop">Kapat</button></span>`}</div>`).join('')}
       <div class="head"><h1>Quizler</h1>
         <div class="row"><label class="btn ghost">İçe aktar<input type="file" accept=".json,application/json" hidden id="imp"></label>
         <button class="btn ghost" data-act="sample">3 soruluk test ekle</button>
@@ -105,7 +105,11 @@ async function listPage() {
         route();
       },
       play: el => startGame(quizOf(el)),
-      drop: async () => { await db.del('meta', 'live'); route(); },
+      drop: async el => {
+        const id = el.closest('[data-game]').dataset.game;
+        await Promise.all([db.del('meta', `live/${id}`), db.del('meta', `quiz/${id}`)]);
+        route();
+      },
     });
     $('#imp').onchange = async e => {
       try { await add(cleanImport(JSON.parse(await e.target.files[0].text()))); toast('Quiz eklendi.'); }
@@ -135,10 +139,9 @@ function cleanImport(d) {
 async function startGame(quiz) {
   const p = problems(quiz);
   if (p.length) { toast(p[0]); if (!location.hash.startsWith('#/duzenle')) location.hash = `#/duzenle/${quiz.id}`; return; }
-  if (await db.get('meta', 'live') && !confirm('Yarım kalan bir oyun var. Onu kapatıp yenisini başlatayım mı?')) return;
-  await db.del('meta', 'live');
-  await db.put('meta', 'liveQuiz', structuredClone(quiz));
-  location.hash = '#/oyun';
+  const id = uid(); // her oyun ayrı: başka sekmede süren oyuna dokunmaz
+  await db.put('meta', `quiz/${id}`, structuredClone(quiz));
+  location.hash = `#/oyun/${id}`;
 }
 
 /* ---------- soru düzenleyici ---------- */
@@ -389,15 +392,48 @@ async function route() {
   };
 }
 
-async function gamePage() {
-  const quiz = await db.get('meta', 'liveQuiz');
-  const live = await db.get('meta', 'live');
+/* ---------- aynı tarayıcıda birden çok oda ----------
+   Her oyun 'live/{id}' + 'quiz/{id}' olarak ayrı saklanır ve adreste kimliği durur (#/oyun/{id}),
+   yenilenen sekme kendi oyununa döner. Açık oyun bir kilitle tutulur: aynı oyun iki sekmede yönetilemez. */
+const lockName = id => `agrokahoot-oyun-${id}`;
+async function heldLocks() {
+  try { return new Set((await navigator.locks.query()).held.map(l => l.name)); } catch { return new Set(); }
+}
+function hold(id) {
+  let free = null, done = false;
+  navigator.locks?.request(lockName(id), () => done ? null : new Promise(r => { free = r; }));
+  return () => { done = true; free?.(); };
+}
+async function liveGames() {
+  const held = await heldLocks();
+  const ids = (await db.keys('meta')).filter(k => String(k).startsWith('live/')).map(k => k.slice(5));
+  const games = await Promise.all(ids.map(id => db.get('meta', `live/${id}`)));
+  return games.filter(Boolean).sort((a, b) => b.at - a.at).map(g => ({ g, busy: held.has(lockName(g.id)) }));
+}
+async function migrateLive() { // eski sürüm tek bir 'live' kaydı tutuyordu
+  const [old, quiz] = [await db.get('meta', 'live'), await db.get('meta', 'liveQuiz')];
+  if (old && quiz) await Promise.all([db.put('meta', `live/${old.id}`, old), db.put('meta', `quiz/${old.id}`, quiz)]);
+  if (old || quiz) await Promise.all([db.del('meta', 'live'), db.del('meta', 'liveQuiz')]);
+}
+
+async function gamePage(id) {
+  const quiz = id && await db.get('meta', `quiz/${id}`);
   if (!quiz) { location.hash = '#/'; return null; }
-  return () => mountGame(app, quiz, live);
+  if ((await heldLocks()).has(lockName(id))) {
+    toast('Bu oyun başka bir sekmede açık.');
+    location.hash = '#/';
+    return null;
+  }
+  const live = await db.get('meta', `live/${id}`);
+  return () => {
+    const free = hold(id);
+    const stop = mountGame(app, quiz, live, id);
+    return () => { stop(); free(); };
+  };
 }
 
 addEventListener('hashchange', route);
 addEventListener('online', flush);
 setInterval(() => { if (remote.pending && remote.state !== 'busy') flush(); }, 15000); // bekleyen değişiklikleri yeniden dene
 document.addEventListener('visibilitychange', () => { if (!document.hidden && remote.pending) flush(); });
-sync().finally(route);
+migrateLive().catch(() => {}).then(() => sync()).finally(route);

@@ -17,9 +17,10 @@ const AWAY_MS = 25000;    // bu kadar ses çıkmayan oyuncu "herkes cevapladı" 
 const PUBLISH_GAP_MS = 500; // ardışık yayınlar arası en kısa süre
 const MAX_PLAYERS = 200;
 
-export function mountGame(root, quiz, saved) {
+// Her oyunun kaydı ayrı (meta 'live/{id}'), böylece aynı tarayıcıda birden çok oda açık olabilir.
+export function mountGame(root, quiz, saved, id = uid()) {
   const g = saved || {
-    id: uid(), code: String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000),
+    id, code: String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000),
     title: quiz.title || 'Adsız quiz', at: Date.now(),
     phase: 'lobby', qi: 0, since: Date.now(), nextNo: 0, players: [], kicked: [],
   };
@@ -51,7 +52,10 @@ export function mountGame(root, quiz, saved) {
     const len = g.phase === 'ready' ? READY_MS : g.phase === 'question' ? Q().limit * 1000 : 0;
     return Math.max(0, g.since + len - Date.now());
   };
-  const save = () => db.put('meta', 'live', g).catch(() => toast('Oyun kaydedilemedi: tarayıcı depolaması dolu olabilir.'));
+  const save = () => db.put('meta', `live/${g.id}`, g).catch(() => toast('Oyun kaydedilemedi: tarayıcı depolaması dolu olabilir.'));
+
+  // Oyun bitti ya da kapatıldı: yarım kalan oyun kaydı ve quiz kopyası silinir (sonuçlar 'results'ta kalır).
+  const forget = () => Promise.all([db.del('meta', `live/${g.id}`), db.del('meta', `quiz/${g.id}`)]).catch(() => {});
 
   function snapshot() {
     const q = Q();
@@ -140,7 +144,7 @@ export function mountGame(root, quiz, saved) {
     g.phase = phase;
     g.since = Date.now();
     if (phase === 'reveal') saveResults();
-    if (phase === 'final') db.del('meta', 'live'); else save();
+    if (phase === 'final') forget(); else save();
     draw();
     publish(true);
   }
@@ -307,7 +311,7 @@ export function mountGame(root, quiz, saved) {
     if (act === 'quit') {
       if (g.players.length && !confirm('Oyun kapatılsın mı? Katılanlar odadan düşer.')) return;
       dead = true;
-      db.del('meta', 'live').then(() => { location.hash = '#/'; });
+      forget().then(() => { location.hash = '#/'; });
     }
     if (act === 'kick') {
       const p = g.players.find(x => x.pid === el.dataset.pid);
