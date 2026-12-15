@@ -27,6 +27,7 @@ function screen(key, html, after) {
   if (drawn === key) return;
   drawn = key;
   stopFx();
+  document.body.classList.toggle('fit', /^q\d/.test(key)); // soru ekranı kaydırmasız, tam ekran
   app.innerHTML = html;
   after?.();
 }
@@ -115,6 +116,14 @@ function nameScreen() {
   });
 }
 
+// Telefonda yazı çok büyütülmüşse şık metni kırpılmasın: tek ekran yerine kaydırmaya geç.
+function fitCheck() {
+  document.body.classList.add('fit');
+  const clipped = [...app.querySelectorAll('.pads button')].some(b => b.scrollHeight > b.clientHeight + 2);
+  document.body.classList.toggle('fit', !clipped);
+}
+addEventListener('resize', () => { if (/^q\d/.test(drawn)) fitCheck(); });
+
 const acked = () => st.ans.split(' ').includes(me.no.toString(36));
 
 function render() {
@@ -134,9 +143,13 @@ function render() {
       return screen(`sent${s.q}${sent}`, panel(sent ? 'Cevabın alındı' : 'Gönderiliyor…',
         'Süre bitince sonucu göreceksin.', pick?.q === s.q ? `<div class="picked c${pick.c}">${icon(pick.c)}<span>${esc(s.opts[pick.c])}</span></div>` : '') + foot);
     }
-    return screen('q' + s.q, `<main class="answer"><div class="ptime"><i id="pt"></i></div><h1>${esc(s.text)}</h1>
-      <div class="pads n${s.opts.length}">${s.opts.map((o, i) =>
+    // Uzun soru ve şıklarda yazı küçülür ki dört şık her telefonda tek ekrana sığsın.
+    const ql = s.text.length, ol = Math.max(...s.opts.map(o => o.length));
+    const fitCls = `q${ql > 120 ? 'l' : ql > 60 ? 'm' : 's'} o${ol > 45 ? 'l' : ol > 18 ? 'm' : 's'}`;
+    return screen('q' + s.q, `<main class="answer ${fitCls}"><div class="ptime"><i id="pt"></i></div><h1>${esc(s.text)}</h1>
+      <div class="pads n${s.opts.length}" style="--n:${s.opts.length}">${s.opts.map((o, i) =>
         `<button class="c${i}" data-c="${i}" aria-label="${NAMES[i]}: ${esc(o)}">${icon(i)}<span>${esc(o)}</span></button>`).join('')}</div></main>${foot}`, () => {
+      fitCheck();
       app.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
         if (pick?.q === st.q || st.phase !== 'question') return;
         pick = { q: st.q, c: +b.dataset.c, e: clamp(clock.limit - (clock.end - Date.now()), 0, clock.limit) };

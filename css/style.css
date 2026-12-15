@@ -118,6 +118,24 @@ body.stage,body.player{background:var(--soil);color:#fff}
 .staged~.rest,.staged~.row{animation:fade .5s 5.2s both}
 .run{background:var(--sun);color:#231a00;font-weight:800;border-radius:10px;padding:.35rem .9rem}
 @media (max-height:860px){.show .board{gap:.8rem}.board ol{gap:.45rem}.board li{padding:.3rem 1.2rem;font-size:1.35rem}.board .say h1{font-size:2.4rem}.say p{font-size:1.2rem}.board .disc{width:2.9rem;height:2.9rem}.board .disc .av{width:2.1rem}}
+/* telefon: soru ekranı her boyutta tek ekrana sığar */
+.player{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.player #app{min-height:100vh;min-height:100dvh;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+.fit #app{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.fit .answer{flex:1 1 0;min-height:0}
+.answer h1{line-height:1.22;flex:none}.answer.qm h1{font-size:clamp(1rem,4.4vw,1.35rem)}.answer.ql h1{font-size:clamp(.9rem,3.7vw,1.12rem)}
+.pads{min-height:0;grid-auto-rows:minmax(0,1fr)}.pads button{min-height:0;overflow:hidden;gap:.4rem;line-height:1.2;user-select:none;-webkit-user-select:none}
+.om .pads button{font-size:1rem}.om .pads .ico{width:2.3rem;height:2.3rem}
+.ol .pads button{font-size:.86rem;padding:.5rem .45rem;gap:.25rem}.ol .pads .ico{width:1.6rem;height:1.6rem}
+.player:not(.fit) .pads button{min-height:6.5rem}
+@media (min-height:780px){.ol .pads button{font-size:1rem}.ol .pads .ico{width:2rem;height:2rem}}
+@media (max-height:620px){.pads .ico{width:2rem;height:2rem}.answer{gap:.55rem;padding:.6rem}}
+@media (orientation:landscape) and (max-height:520px){
+  .player #app{background-size:180px auto}.player .answer{padding-top:1.5rem;gap:.45rem}.player .me{padding-top:.35rem;padding-bottom:calc(.35rem + env(safe-area-inset-bottom))}
+  .pads,.pads.n2{grid-template-columns:repeat(var(--n),minmax(0,1fr))}.pads.n3 button:last-child{grid-column:auto}
+  .pads .ico{width:1.7rem;height:1.7rem}.answer.qs h1{font-size:1.25rem}
+  .hero{width:min(6rem,22vh)}.rank{font-size:3.5rem}.center-page{gap:.5rem;padding:1rem}.center-page h1{font-size:1.7rem}
+}
 @keyframes overtake{from{transform:translateY(calc(var(--from)*112%))}}@keyframes reveal{from{transform:translateY(40%);opacity:0}}@keyframes fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.say,.board li{animation:none}}
 .snow{position:absolute;inset:0;pointer-events:none;overflow:hidden}.snow i{position:absolute;top:0;width:var(--s);height:var(--s);border-radius:50%;background:#fff;opacity:.75;animation:snow linear infinite}

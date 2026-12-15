@@ -8,6 +8,10 @@ export const still = () => calm.matches;
 function loop(t) {
   const dt = Math.min(0.05, (t - last) / 1000 || 0.016);
   last = t;
+  if (canvas.width !== innerWidth || canvas.height !== innerHeight) { // telefon yan çevrildi
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
+  }
   g.clearRect(0, 0, canvas.width, canvas.height);
   bits = bits.filter(b => (b.life -= dt) > 0 && b.y < canvas.height + 20);
   for (const b of bits) {

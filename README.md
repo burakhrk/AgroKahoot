@@ -17,7 +17,7 @@ Yerelde açılan oyunun QR kodu canlı siteye gider (`js/host.js` içindeki `SIT
 ## Nasıl çalışıyor
 
 - Oyunun durumu `admin.html` açık olan tarayıcıdadır. O sekme oyun boyunca açık kalmalı. Yenilenirse oyun kaldığı yerden sürer.
-- Mesajlar `js/net.js` içindeki iki açık MQTT aktarıcısından (EMQX ve HiveMQ) aynı anda geçer. Ücretsizdirler ama çalışma garantisi vermezler. Kendi aktarıcını kullanmak için `BROKERS` listesini değiştir.
+- Mesajlar `js/net.js` içindeki (istemci: `js/mqtt-lite.js`) iki açık MQTT aktarıcısından (EMQX ve HiveMQ) aynı anda geçer. Ücretsizdirler ama çalışma garantisi vermezler. Kendi aktarıcını kullanmak için `BROKERS` listesini değiştir.
 - Okul veya şirket ağı 8084 ve 8884 portlarını engelliyorsa telefon interneti (hotspot) kullan.
 - Sorular ve sonuçlar yalnızca o tarayıcıda saklanır. Tarayıcı verisi silinirse gider; quizleri JSON, sonuçları CSV olarak indir.
 

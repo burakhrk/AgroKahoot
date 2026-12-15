@@ -8,6 +8,14 @@
 <meta name="description" content="Oda kodunu gir, yarışmaya katıl.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/style.css">
+<!-- Bağımlılıkları sırayla değil hepsini birden indir: yavaş internette açılışı hızlandırır -->
+<link rel="modulepreload" href="js/player.js">
+<link rel="modulepreload" href="js/common.js">
+<link rel="modulepreload" href="js/net.js">
+<link rel="modulepreload" href="js/mqtt-lite.js">
+<link rel="modulepreload" href="js/avatars.js">
+<link rel="modulepreload" href="js/fx.js">
+<link rel="preload" href="vendor/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body class="player">
 <div id="app"></div>
