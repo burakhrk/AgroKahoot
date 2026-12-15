@@ -26,7 +26,7 @@ async function redis(...commands) {
 }
 
 // Yönetim şifresi. Değiştirmek için buradaki değeri değiştirip push'la.
-const ADMIN_PASSWORD = '74e5F-KqWK9-Tpvj3-qDsfs';
+const ADMIN_PASSWORD = '2345';
 
 const hash = s => crypto.createHash('sha256').update(String(s)).digest();
 const passwordOk = key => crypto.timingSafeEqual(hash(key), hash(ADMIN_PASSWORD));
