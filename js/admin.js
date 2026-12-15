@@ -1,5 +1,6 @@
 import { $, esc, uid, fmt, icon, NAMES, toast } from './common.js';
 import * as db from './store.js';
+import { remote, sync, flush, setKey } from './store.js';
 import { mountGame } from './host.js';
 
 const app = $('#app');
@@ -41,6 +42,7 @@ const shell = (active, body) => `
       <a href="#/" ${active === 'q' ? 'aria-current="page"' : ''}>Quizler</a>
       <a href="#/sonuclar" ${active === 'r' ? 'aria-current="page"' : ''}>Sonuçlar</a>
     </nav>
+    <span class="sync" id="sync" role="status"></span>
   </header>
   <main class="page">${body}</main>`;
 
@@ -84,7 +86,7 @@ async function listPage() {
             <button class="btn small" data-act="play">Başlat</button>
           </div></li>`).join('')}</ul>`
       : `<div class="empty"><p>Henüz quiz yok. Yeni bir quiz yaz ya da 3 soruluk testle dene.</p></div>`}
-      <p class="hint">Sorular ve sonuçlar bu tarayıcıda saklanır. Başka bilgisayara taşımak için dışa aktar.</p>`);
+      <p class="hint">${remote.state === 'ok' ? 'Quizler ve sonuçlar ortak kayıtta: hangi bilgisayardan girersen gir aynı liste görünür. Silinenler de bir süre saklanır.' : 'Ortak kayda bağlı değilsin: değişiklikler şimdilik yalnızca bu tarayıcıda.'}</p>`);
 
     const quizOf = el => quizzes.find(q => q.id === el.closest('li').dataset.id);
     const add = async (q, open) => {
@@ -309,7 +311,61 @@ function toCsv(r) {
 }
 
 /* ---------- yönlendirme ---------- */
+/* ---------- ortak kayıt: giriş ve durum ---------- */
+const localOnly = () => { try { return sessionStorage.getItem('ak.local') === '1'; } catch { return false; } };
+const PROBLEM = {
+  login: 'Şifre yanlış.',
+  'too-many': 'Çok fazla yanlış deneme. 15 dakika sonra tekrar dene.',
+  'no-db': 'Sunucuda veritabanı henüz bağlanmamış.',
+  'no-password': 'Sunucuda yönetim şifresi henüz tanımlanmamış.',
+  offline: 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.',
+};
+
+function syncText() {
+  const n = remote.pending;
+  if (remote.state === 'ok') return n ? ['busy', 'Kaydediliyor…'] : ['ok', 'Ortak kayıt: güncel'];
+  if (remote.state === 'busy') return ['busy', 'Eşitleniyor…'];
+  if (localOnly() || remote.state === 'off') return ['warn', 'Yalnızca bu tarayıcı'];
+  return ['warn', `Bağlantı yok${n ? `, ${n} değişiklik bekliyor` : ''}`];
+}
+remote.onchange = () => {
+  const el = $('#sync');
+  if (!el) return;
+  const [cls, text] = syncText();
+  el.className = `sync ${cls}`;
+  el.innerHTML = `${esc(text)} <button class="linkbtn" data-act="logout">${remote.state === 'off' ? 'Giriş yap' : 'Çıkış'}</button>`;
+};
+
+function loginPage(problem = '') {
+  document.body.classList.remove('stage');
+  app.onclick = app.oninput = app.onchange = null;
+  app.innerHTML = `<main class="page login"><span class="badge"><img class="brand" src="img/agromey.png" alt="Agromey" width="200" height="60"></span>
+    <h1>AgroKahoot yönetim</h1>
+    <form id="lf" class="join"><label for="pw">Yönetim şifresi</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      ${problem ? `<p class="err" role="alert">${esc(problem)}</p>` : ''}
+      <button class="btn big">Giriş</button></form>
+    ${problem && !['login', 'too-many'].includes(remote.state) ? '<button class="btn ghost" data-act="local">Şimdilik bu tarayıcıda devam et</button>' : ''}
+    <p class="hint">Şifre bu bilgisayarda hatırlanır. Ortak bilgisayarda işin bitince Çıkış'a bas.</p></main>`;
+  $('#pw').focus();
+  $('#lf').onsubmit = async e => {
+    e.preventDefault();
+    $('#lf button').disabled = true;
+    setKey($('#pw').value);
+    await sync();
+    if (remote.state === 'ok') return route();
+    loginPage(PROBLEM[remote.state] || PROBLEM.offline);
+  };
+  app.onclick = e => {
+    if (e.target.closest('[data-act=local]')) {
+      try { sessionStorage.setItem('ak.local', '1'); } catch {}
+      route();
+    }
+  };
+}
+
 async function route() {
+  if (['off', 'login', 'too-many'].includes(remote.state) && !localOnly()) return loginPage(PROBLEM[remote.state] || '');
   const no = ++routeNo;
   const [, page = '', id] = location.hash.split('/');
   const view = await ({ duzenle: editPage, sonuclar: resultsPage, sonuc: resultPage, oyun: gamePage }[page] || listPage)(id);
@@ -319,6 +375,17 @@ async function route() {
   document.body.classList.toggle('stage', page === 'oyun');
   scrollTo(0, 0);
   leave = view() || null;
+  remote.onchange();
+  const logout = app.onclick;
+  app.onclick = e => {
+    if (e.target.closest('[data-act=logout]')) {
+      setKey('');
+      try { sessionStorage.removeItem('ak.local'); } catch {}
+      remote.state = 'off';
+      return route();
+    }
+    logout?.(e);
+  };
 }
 
 async function gamePage() {
@@ -329,4 +396,7 @@ async function gamePage() {
 }
 
 addEventListener('hashchange', route);
-route();
+addEventListener('online', flush);
+setInterval(() => { if (remote.pending && remote.state !== 'busy') flush(); }, 15000); // bekleyen değişiklikleri yeniden dene
+document.addEventListener('visibilitychange', () => { if (!document.hidden && remote.pending) flush(); });
+sync().finally(route);

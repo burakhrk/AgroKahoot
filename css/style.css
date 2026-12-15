@@ -118,6 +118,10 @@ body.stage,body.player{background:var(--soil);color:#fff}
 .staged~.rest,.staged~.row{animation:fade .5s 5.2s both}
 .run{background:var(--sun);color:#231a00;font-weight:800;border-radius:10px;padding:.35rem .9rem}
 @media (max-height:860px){.show .board{gap:.8rem}.board ol{gap:.45rem}.board li{padding:.3rem 1.2rem;font-size:1.35rem}.board .say h1{font-size:2.4rem}.say p{font-size:1.2rem}.board .disc{width:2.9rem;height:2.9rem}.board .disc .av{width:2.1rem}}
+/* ortak kayıt */
+.sync{margin-left:auto;font-size:.9rem;display:flex;align-items:center;gap:.5rem}.sync::before{content:"";width:.6em;height:.6em;border-radius:50%;background:#62d58c}.sync.busy::before{background:var(--sun)}.sync.warn::before{background:#ff6a5c}
+.linkbtn{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;padding:.4rem;min-height:36px}
+.login{display:grid;justify-items:center;gap:1.2rem;text-align:center;padding-top:12vh}.login .join input{font-size:1.2rem}.login .brand{--logo:12rem}
 /* Agromey logosu: kırmızısı koyu zeminde seçilmediği için hep beyaz zemin üstünde */
 .brand{display:block;height:auto;width:var(--logo,11rem);max-width:100%}
 .badge{display:inline-flex;background:#fff;border-radius:12px;padding:.45rem .8rem}
