@@ -44,7 +44,10 @@ module.exports = async (req, res) => {
   if (req.method === 'OPTIONS') return res.status(204).end();
   const send = (code, body) => res.status(code).json(body);
 
-  if (!DB_URL || !DB_TOKEN) return send(503, { error: 'no-db' });
+  if (!DB_URL || !DB_TOKEN) { // veritabanı yokken de önce şifre: yanlış şifreye "veritabanı yok" denmesin
+    if (!passwordOk(String(req.headers['x-admin-key'] || ''))) return send(401, { error: 'password' });
+    return send(503, { error: 'no-db' });
+  }
 
   try {
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'x';

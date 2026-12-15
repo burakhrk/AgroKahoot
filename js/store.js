@@ -38,6 +38,9 @@ const keyOf = () => { try { return localStorage.getItem('ak.key') || ''; } catch
 export function setKey(k) {
   try { k ? localStorage.setItem('ak.key', k) : localStorage.removeItem('ak.key'); } catch {}
 }
+/** Bu tarayıcıdaki şifre sunucuda bir kez doğrulandı mı? Yerelde çalışma seçeneği yalnızca o zaman açılır. */
+export const keyVerified = () => { try { return !!keyOf() && localStorage.getItem('ak.ok') === keyOf(); } catch { return false; } };
+const markKey = ok => { try { ok ? localStorage.setItem('ak.ok', keyOf()) : localStorage.removeItem('ak.ok'); } catch {} };
 function status(state) {
   if (state) remote.state = state;
   remote.onchange();
@@ -53,9 +56,10 @@ async function api(method, query, body) {
       body: body && JSON.stringify(body),
     });
   } catch { throw Object.assign(new Error('offline'), { state: 'offline' }); }
-  if (r.status === 401) throw Object.assign(new Error('login'), { state: 'login' });
+  if (r.status === 401) { markKey(false); throw Object.assign(new Error('login'), { state: 'login' }); }
   if (r.status === 429) throw Object.assign(new Error('too-many'), { state: 'too-many' });
   const data = await r.json().catch(() => ({}));
+  if (r.ok || r.status === 503) markKey(true); // sunucu şifreyi kabul etti
   if (r.status === 503) throw Object.assign(new Error(data.error), { state: data.error === 'no-db' ? 'no-db' : 'no-password' });
   if (!r.ok) throw Object.assign(new Error(data.error || r.status), { state: 'offline' });
   return data;

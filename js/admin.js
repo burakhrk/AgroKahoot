@@ -1,6 +1,6 @@
 import { $, esc, uid, fmt, icon, NAMES, toast } from './common.js';
 import * as db from './store.js';
-import { remote, sync, flush, setKey } from './store.js';
+import { remote, sync, flush, setKey, keyVerified } from './store.js';
 import { mountGame } from './host.js';
 
 const app = $('#app');
@@ -312,7 +312,7 @@ function toCsv(r) {
 
 /* ---------- yönlendirme ---------- */
 /* ---------- ortak kayıt: giriş ve durum ---------- */
-const localOnly = () => { try { return sessionStorage.getItem('ak.local') === '1'; } catch { return false; } };
+const localOnly = () => { try { return keyVerified() && sessionStorage.getItem('ak.local') === '1'; } catch { return false; } };
 const PROBLEM = {
   login: 'Şifre yanlış.',
   'too-many': 'Çok fazla yanlış deneme. 15 dakika sonra tekrar dene.',
@@ -345,7 +345,7 @@ function loginPage(problem = '') {
       <input id="pw" type="password" autocomplete="current-password" required>
       ${problem ? `<p class="err" role="alert">${esc(problem)}</p>` : ''}
       <button class="btn big">Giriş</button></form>
-    ${problem && !['login', 'too-many'].includes(remote.state) ? '<button class="btn ghost" data-act="local">Şimdilik bu tarayıcıda devam et</button>' : ''}
+    ${problem && keyVerified() && !['login', 'too-many'].includes(remote.state) ? '<button class="btn ghost" data-act="local">Şimdilik bu tarayıcıda devam et</button>' : ''}
     <p class="hint">Şifre bu bilgisayarda hatırlanır. Ortak bilgisayarda işin bitince Çıkış'a bas.</p></main>`;
   $('#pw').focus();
   $('#lf').onsubmit = async e => {
@@ -365,7 +365,8 @@ function loginPage(problem = '') {
 }
 
 async function route() {
-  if (['off', 'login', 'too-many'].includes(remote.state) && !localOnly()) return loginPage(PROBLEM[remote.state] || '');
+  // şifresi sunucuda doğrulanmamış kimse panele giremez (sunucuya ulaşılamasa bile)
+  if (!keyVerified() || (['off', 'login', 'too-many'].includes(remote.state) && !localOnly())) return loginPage(PROBLEM[remote.state] || '');
   const no = ++routeNo;
   const [, page = '', id] = location.hash.split('/');
   const view = await ({ duzenle: editPage, sonuclar: resultsPage, sonuc: resultPage, oyun: gamePage }[page] || listPage)(id);
