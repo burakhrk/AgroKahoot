@@ -25,15 +25,11 @@ async function redis(...commands) {
   return out.map(x => x.result);
 }
 
-// Yönetim şifresinin özeti. Şifrenin kendisi depoda yok: yalnızca yerel YONETIM-SIFRESI.txt dosyasında.
-// Değiştirmek için: sha256('agrokahoot-yonetim-v1:' + yeniSifre) değerini buraya yaz.
-const ADMIN_HASH = 'd5e043accf08fafe48a9ec2c3d3e84b9f597f026abe213f119f85ab4a99ab96e';
-const SALT = 'agrokahoot-yonetim-v1:';
+// Yönetim şifresi. Değiştirmek için buradaki değeri değiştirip push'la.
+const ADMIN_PASSWORD = '74e5F-KqWK9-Tpvj3-qDsfs';
 
 const hash = s => crypto.createHash('sha256').update(String(s)).digest();
-const passwordOk = key => process.env.ADMIN_PASSWORD
-  ? crypto.timingSafeEqual(hash(key), hash(process.env.ADMIN_PASSWORD)) // isteğe bağlı: Vercel ayarı varsa o geçerli
-  : crypto.timingSafeEqual(hash(SALT + key), Buffer.from(ADMIN_HASH, 'hex'));
+const passwordOk = key => crypto.timingSafeEqual(hash(key), hash(ADMIN_PASSWORD));
 const pairs = flat => { const o = {}; for (let i = 0; i < (flat || []).length; i += 2) o[flat[i]] = flat[i + 1]; return o; };
 
 module.exports = async (req, res) => {

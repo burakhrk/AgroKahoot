@@ -20,7 +20,7 @@ GitHub Pages üzerinde çalışan, QR kodla katılınan canlı quiz. Sunucu, üy
 4. Ortak kayıt için: proje > **Storage** > **Create Database** > **Upstash for Redis** (ücretsiz plan), projeye bağla.
 5. **Deployments** > son dağıtım > **Redeploy** (veritabanı ayarları ancak yeni dağıtımda devreye girer).
 
-Yönetim şifresi `api/data.js` içinde özet olarak durur; şifrenin kendisi yalnızca yerel `YONETIM-SIFRESI.txt` dosyasında (GitHub'a gönderilmez).
+Yönetim şifresi `api/data.js` içindeki `ADMIN_PASSWORD` değeridir. Değiştirmek için onu değiştirip push'la.
 
 GitHub Pages ve Vercel aynı anda açık kalabilir: iki adres de aynı odalara ve aynı ortak kayda bağlanır.
 
