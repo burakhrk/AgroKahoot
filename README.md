@@ -9,7 +9,7 @@ GitHub Pages üzerinde çalışan, QR kodla katılınan canlı quiz. Sunucu, üy
 
 1. Bu klasörü bir GitHub deposuna gönder.
 2. Depoda Settings > Pages > Source: "Deploy from a branch", dal `main`, klasör `/ (root)`.
-3. `https://KULLANICI.github.io/DEPO/admin.html` adresini aç, quiz hazırla, Başlat'a bas.
+3. `https://agrokahoot.vercel.app/admin.html` (ya da GitHub Pages adresi) aç, quiz hazırla, Başlat'a bas.
 
 ### Vercel
 

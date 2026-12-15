@@ -9,7 +9,7 @@ import { confetti, fireworks, later, stopFx, still } from './fx.js';
 import qrcode from '../vendor/qrcode.js';
 
 // Yerelde açıkken QR buraya gider: telefonlar localhost'a ulaşamaz, oda ise iki adreste de aynıdır.
-const SITE_URL = 'https://burakhrk.github.io/AgroKahoot/';
+const SITE_URL = 'https://agrokahoot.vercel.app/';
 const READY_MS = 5000;    // soruyu okuma süresi
 const GRACE_MS = 800;     // son anda basılan cevabın yolda geçen süresi
 const BEAT_MS = 2500;     // durum tekrar yayını (kaçan mesajları telafi eder)
