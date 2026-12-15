@@ -11,6 +11,14 @@ GitHub Pages üzerinde çalışan, QR kodla katılınan canlı quiz. Sunucu, üy
 2. Depoda Settings > Pages > Source: "Deploy from a branch", dal `main`, klasör `/ (root)`.
 3. `https://KULLANICI.github.io/DEPO/admin.html` adresini aç, quiz hazırla, Başlat'a bas.
 
+### Vercel
+
+1. vercel.com'da GitHub hesabınla giriş yap, **Add New > Project** ile `AgroKahoot` deposunu içe aktar.
+2. Framework Preset: **Other**. Build Command ve Output Directory boş kalır, derleme adımı yok.
+3. **Deploy**. Bundan sonra her push'ta site kendiliğinden güncellenir. Ayarlar `vercel.json` içinde.
+
+GitHub Pages ve Vercel aynı anda açık kalabilir: iki adres de aynı odalara bağlanır.
+
 Yerelde denemek için: `python -m http.server 8123` ve `http://localhost:8123/admin.html`.
 Yerelde açılan oyunun QR kodu canlı siteye gider (`js/host.js` içindeki `SITE_URL`). Telefonlar katılabilir, ama önce son değişiklikler push'lanmış olmalı.
 
