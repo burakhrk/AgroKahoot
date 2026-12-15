@@ -1,0 +1,327 @@
+{
+  "id": "19f853d0452cfabb",
+  "title": "Yılbaşı Yarışması: Diziler, Aydın ve Deniz",
+  "updated": 1797325475949,
+  "questions": [
+    {
+      "id": "6a5c",
+      "text": "“Muhteşem Yüzyıl” dizisi hangi padişahın dönemini anlatır?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "II. Abdülhamid",
+        "Kanuni Sultan Süleyman",
+        "Yavuz Sultan Selim",
+        "Fatih Sultan Mehmet"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "id": "144e",
+      "text": "Aydın denince akla gelen, kurutulmuşuyla dünyaca ünlü meyve hangisidir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Ayva",
+        "Fındık",
+        "İncir",
+        "Kayısı"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "id": "276d",
+      "text": "Çipuraya İngilizcede “gilthead” (altın başlı) denmesinin sebebi nedir?",
+      "image": "",
+      "limit": 30,
+      "points": 1000,
+      "opts": [
+        "Yumurtalarının rengi",
+        "Gözlerinin arasındaki altın sarısı bant",
+        "Altın renkli yüzgeçleri",
+        "Altın renkli pulları"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "id": "f0e8",
+      "text": "Türkiye Büyük Millet Meclisi hangi tarihte açıldı?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "29 Ekim 1923",
+        "23 Nisan 1920",
+        "19 Mayıs 1919",
+        "30 Ağustos 1922"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "id": "8d2c",
+      "text": "“Ezel” dizisinde Ezel’in, yüzü değişmeden önceki adı neydi?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Ömer",
+        "Ramiz",
+        "Kenan",
+        "Cengiz"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "id": "189c",
+      "text": "Aydın’dan geçen ve İngilizceye “meander” (kıvrılarak akmak) kelimesini kazandıran nehir hangisidir?",
+      "image": "",
+      "limit": 30,
+      "points": 1000,
+      "opts": [
+        "Gediz",
+        "Seyhan",
+        "Sakarya",
+        "Büyük Menderes"
+      ],
+      "correct": [
+        3
+      ]
+    },
+    {
+      "id": "28c4",
+      "text": "Türkiye, dünya levrek üretiminde kaçıncı sıradadır?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Birinci",
+        "Üçüncü",
+        "Beşinci",
+        "İlk 10’da değil"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "id": "c475",
+      "text": "“Leyla ile Mecnun” dizisinde mahallenin bakkalı kimdir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "İsmail Abi",
+        "Kemal Bakkal",
+        "Cengiz Bakkal",
+        "Erdal Bakkal"
+      ],
+      "correct": [
+        3
+      ]
+    },
+    {
+      "id": "4fcb",
+      "text": "Türkiye’nin en yüksek dağı hangisidir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Süphan",
+        "Erciyes",
+        "Ağrı Dağı",
+        "Uludağ"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "id": "2db0",
+      "text": "Milli Mücadele’de Aydın yöresinde işgale karşı direnişiyle efsaneleşen efe kimdir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Koca Yusuf",
+        "Atçalı Kel Mehmet",
+        "Yörük Ali Efe",
+        "Çakırcalı Mehmet Efe"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "id": "0546",
+      "text": "Çipuralar hayata hangi cinsiyette başlar?",
+      "image": "",
+      "limit": 30,
+      "points": 1000,
+      "opts": [
+        "Erkek olarak, sonra dişiye dönüşür",
+        "Cinsiyetleri suyun sıcaklığına göre her yıl değişir",
+        "Hep dişi kalır",
+        "Dişi olarak, sonra erkeğe dönüşür"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "id": "7cb9",
+      "text": "“Aşk-ı Memnu” dizisinde Bihter kiminle evlenir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Adnan Ziyagil",
+        "Behlül Haznedar",
+        "Selim Bey",
+        "Nihat Bey"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "id": "b911",
+      "text": "Nobel Edebiyat Ödülü’nü kazanan ilk Türk yazar kimdir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Elif Şafak",
+        "Orhan Pamuk",
+        "Nazım Hikmet",
+        "Yaşar Kemal"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "id": "74b2",
+      "text": "Aydın’ın plaka kodu kaçtır?",
+      "image": "",
+      "limit": 15,
+      "points": 1000,
+      "opts": [
+        "48",
+        "35",
+        "07",
+        "09"
+      ],
+      "correct": [
+        3
+      ]
+    },
+    {
+      "id": "5c99",
+      "text": "Türkiye’de levrek ve çipura üretiminin en yoğun yapıldığı il hangisidir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Aydın",
+        "Antalya",
+        "Muğla",
+        "İzmir"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "id": "fa87",
+      "text": "“Avrupa Yakası”nda Burhan Altıntop’u canlandıran oyuncu kimdir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Tolga Çevik",
+        "Ata Demirer",
+        "Cem Yılmaz",
+        "Engin Günaydın"
+      ],
+      "correct": [
+        3
+      ]
+    },
+    {
+      "id": "63a7",
+      "text": "Didim’deki ünlü antik tapınak hangi tanrıya adanmıştır?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Zeus",
+        "Apollon",
+        "Poseidon",
+        "Artemis"
+      ],
+      "correct": [
+        1
+      ]
+    },
+    {
+      "id": "6c45",
+      "text": "UNESCO Dünya Mirası listesindeki Afrodisias antik kenti Aydın’ın hangi ilçesindedir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Karacasu",
+        "Kuşadası",
+        "Didim",
+        "Söke"
+      ],
+      "correct": [
+        0
+      ]
+    },
+    {
+      "id": "b5aa",
+      "text": "“Kurtlar Vadisi”nde Polat Alemdar’ı canlandıran oyuncu kimdir?",
+      "image": "",
+      "limit": 20,
+      "points": 1000,
+      "opts": [
+        "Kenan İmirzalıoğlu",
+        "Kıvanç Tatlıtuğ",
+        "Necati Şaşmaz",
+        "Haluk Bilginer"
+      ],
+      "correct": [
+        2
+      ]
+    },
+    {
+      "id": "5a0e",
+      "text": "FİNAL, ÇİFT PUAN! Fransızcada “loup de mer” yani “deniz kurdu” diye anılan balık hangisidir?",
+      "image": "",
+      "limit": 20,
+      "points": 2000,
+      "opts": [
+        "Çipura",
+        "Hamsi",
+        "Lüfer",
+        "Levrek"
+      ],
+      "correct": [
+        3
+      ]
+    }
+  ]
+}
