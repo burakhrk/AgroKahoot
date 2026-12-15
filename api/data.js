@@ -1,6 +1,6 @@
 // Ortak kayıt: quizler ve sonuçlar Upstash Redis'te durur. Yalnızca yönetim şifresini bilen okur ve yazar.
 // Silinen kayıt yok olmaz, "silinenler" kutusuna taşınır; gerekirse geri alınabilir.
-// Ortam değişkenleri: ADMIN_PASSWORD, KV_REST_API_URL + KV_REST_API_TOKEN (ya da UPSTASH_REDIS_REST_*).
+// Ortam değişkenleri: KV_REST_API_URL + KV_REST_API_TOKEN (ya da UPSTASH_REDIS_REST_*). Veritabanı bağlanınca Vercel kendisi ekler.
 const crypto = require('node:crypto');
 
 const KINDS = ['quizzes', 'results'];
@@ -25,8 +25,15 @@ async function redis(...commands) {
   return out.map(x => x.result);
 }
 
+// Yönetim şifresinin özeti. Şifrenin kendisi depoda yok: yalnızca yerel YONETIM-SIFRESI.txt dosyasında.
+// Değiştirmek için: sha256('agrokahoot-yonetim-v1:' + yeniSifre) değerini buraya yaz.
+const ADMIN_HASH = 'd5e043accf08fafe48a9ec2c3d3e84b9f597f026abe213f119f85ab4a99ab96e';
+const SALT = 'agrokahoot-yonetim-v1:';
+
 const hash = s => crypto.createHash('sha256').update(String(s)).digest();
-const sameSecret = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
+const passwordOk = key => process.env.ADMIN_PASSWORD
+  ? crypto.timingSafeEqual(hash(key), hash(process.env.ADMIN_PASSWORD)) // isteğe bağlı: Vercel ayarı varsa o geçerli
+  : crypto.timingSafeEqual(hash(SALT + key), Buffer.from(ADMIN_HASH, 'hex'));
 const pairs = flat => { const o = {}; for (let i = 0; i < (flat || []).length; i += 2) o[flat[i]] = flat[i + 1]; return o; };
 
 module.exports = async (req, res) => {
@@ -42,14 +49,13 @@ module.exports = async (req, res) => {
   const send = (code, body) => res.status(code).json(body);
 
   if (!DB_URL || !DB_TOKEN) return send(503, { error: 'no-db' });
-  if (!process.env.ADMIN_PASSWORD) return send(503, { error: 'no-password' });
 
   try {
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'x';
     const failKey = `ak:fail:${ip}`;
     const [fails] = await redis(['GET', failKey]);
     if (Number(fails) >= MAX_FAILS) return send(429, { error: 'too-many' });
-    if (!sameSecret(req.headers['x-admin-key'] || '', process.env.ADMIN_PASSWORD)) {
+    if (!passwordOk(String(req.headers['x-admin-key'] || ''))) {
       await redis(['INCR', failKey], ['EXPIRE', failKey, 900]);
       return send(401, { error: 'password' });
     }
